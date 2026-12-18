@@ -25,7 +25,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
                         bg-white
                         border border-stone-300
                         rounded-lg
-                        text-sm
+                        text-base sm:text-sm
                         text-stone-900
                         placeholder:text-stone-400
                         focus:outline-none

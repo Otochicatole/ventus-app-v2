@@ -861,7 +861,7 @@ export default function PaymentsPage() {
                                         })
                                     }
                                     required
-                                    className="px-3.5 py-2.5 bg-white border border-stone-300 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#0b3a60]/20 focus:border-[#0b3a60] transition-all"
+                                    className="px-3.5 py-2.5 bg-white border border-stone-300 rounded-lg text-base sm:text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#0b3a60]/20 focus:border-[#0b3a60] transition-all"
                                 />
                             </div>
                         </div>
@@ -1081,7 +1081,7 @@ export default function PaymentsPage() {
                                             setIsProductDropdownOpen(true);
                                         }}
                                         onFocus={() => setIsProductDropdownOpen(true)}
-                                        className="w-full pl-9 pr-8 py-2 text-sm bg-white border border-emerald-300 rounded-lg text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition-all"
+                                        className="w-full pl-9 pr-8 py-2 text-base sm:text-sm bg-white border border-emerald-300 rounded-lg text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition-all"
                                     />
                                     {productSearch && (
                                         <button
@@ -1241,7 +1241,7 @@ export default function PaymentsPage() {
                                     })
                                 }
                                 rows={2}
-                                className="px-3.5 py-2.5 bg-white border border-stone-300 rounded-lg text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#0b3a60]/20 focus:border-[#0b3a60] transition-all resize-none"
+                                className="px-3.5 py-2.5 bg-white border border-stone-300 rounded-lg text-base sm:text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#0b3a60]/20 focus:border-[#0b3a60] transition-all resize-none"
                                 placeholder="Notas adicionales del cobro (opcional)"
                             />
                         </div>

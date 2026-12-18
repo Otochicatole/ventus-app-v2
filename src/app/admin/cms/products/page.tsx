@@ -360,7 +360,7 @@ export default function ProductsPage() {
                                 value={formData.description}
                                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                                 rows={3}
-                                className="px-3.5 py-2.5 bg-white border border-stone-300 rounded-lg text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#0b3a60] focus:border-transparent transition-all resize-none"
+                                className="px-3.5 py-2.5 bg-white border border-stone-300 rounded-lg text-base sm:text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#0b3a60] focus:border-transparent transition-all resize-none"
                                 placeholder="Propiedades, aroma, fijación o contenido..."
                             />
                         </div>
