@@ -3,7 +3,11 @@
 import { useState } from "react";
 import type { FixedExpenseFormState, FixedExpenseRecord } from "../domain/expenses.types";
 import { getTodayDateInput } from "../domain/finance";
-import * as api from "../infrastructure/expenses.api";
+import {
+    useCreateFixedExpenseMutation,
+    useUpdateFixedExpenseMutation,
+} from "@/store/api/finance-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 function defaultForm(): FixedExpenseFormState {
     return { name: "", amount: "", description: "", startsAt: getTodayDateInput() };
@@ -13,7 +17,9 @@ export function useFixedExpenseForm() {
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editing, setEditing] = useState<FixedExpenseRecord | null>(null);
     const [form, setForm] = useState<FixedExpenseFormState>(defaultForm);
-    const [submitting, setSubmitting] = useState(false);
+    const [createFixedExpense, { isLoading: creating }] = useCreateFixedExpenseMutation();
+    const [updateFixedExpense, { isLoading: updating }] = useUpdateFixedExpenseMutation();
+    const submitting = creating || updating;
 
     const open = (fixedExpense?: FixedExpenseRecord) => {
         if (fixedExpense) {
@@ -43,20 +49,18 @@ export function useFixedExpenseForm() {
     };
 
     const submit = async (): Promise<string> => {
-        setSubmitting(true);
-
         try {
             if (editing) {
-                await api.updateFixedExpense(editing.id, form);
+                await updateFixedExpense({ id: editing.id, body: form }).unwrap();
                 close();
                 return "Gasto fijo actualizado";
             }
 
-            await api.createFixedExpense(form);
+            await createFixedExpense(form).unwrap();
             close();
             return "Gasto fijo agregado";
-        } finally {
-            setSubmitting(false);
+        } catch (error) {
+            throw new Error(getApiErrorMessage(error, "Error al guardar gasto fijo"));
         }
     };
 

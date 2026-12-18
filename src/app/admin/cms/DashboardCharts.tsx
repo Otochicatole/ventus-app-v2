@@ -1,6 +1,5 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
 import {
     AreaChart,
     Area,
@@ -14,37 +13,12 @@ import {
     Legend,
 } from "recharts";
 import { Star, RefreshCw, AlertCircle } from "lucide-react";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { setDashboardPeriod, type DashboardPeriod } from "@/store/slices/cms-ui-slice";
+import { useGetDashboardQuery } from "@/store/api/dashboard-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
-interface DashboardData {
-    period: { label: string; start: string; end: string };
-    summary: {
-        totalShifts: number;
-        confirmedShifts: number;
-        pendingShifts: number;
-        todayShifts: number;
-        totalLocations: number;
-        totalServices: number;
-        totalProducts: number;
-        totalReviews: number;
-        avgRating: number;
-        income: number;
-        paymentsCount: number;
-        expenses: number;
-        normalExpenses: number;
-        expensesCount: number;
-        fixedExpensesTotal: number;
-        fixedOccurrencesCount: number;
-        productsSoldCount: number;
-        productsSoldTotal: number;
-        profit: number;
-    };
-    shiftsChart: { date: string; total: number; confirmed: number }[];
-    incomeChart: { date: string; income: number }[];
-    locationChart: { name: string; turnos: number }[];
-    recentReviews: { author: string; rating: number; comment: string; createdAt: string }[];
-}
-
-const PERIODS = [
+const PERIODS: { value: DashboardPeriod; label: string }[] = [
     { value: "today", label: "Hoy" },
     { value: "week", label: "Semana" },
     { value: "month", label: "Mes" },
@@ -168,36 +142,21 @@ function DashboardSkeleton() {
 }
 
 export default function DashboardCharts() {
-    const [period, setPeriod] = useState("month");
-    const [data, setData] = useState<DashboardData | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const dispatch = useAppDispatch();
+    const period = useAppSelector((state) => state.cmsUi.dashboardPeriod);
+    const {
+        data,
+        isLoading,
+        isFetching,
+        isError,
+        error: queryError,
+        refetch,
+    } = useGetDashboardQuery(period);
 
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const res = await fetch(`/api/admin/dashboard?period=${period}`, {
-                cache: "no-store",
-            });
-            if (!res.ok) {
-                throw new Error("No se pudieron cargar las métricas del dashboard.");
-            }
-            setData(await res.json());
-        } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : "Ocurrió un error al obtener los datos."
-            );
-        } finally {
-            setLoading(false);
-        }
-    }, [period]);
-
-    useEffect(() => {
-        load();
-    }, [load]);
+    const loading = isLoading || (isFetching && !data);
+    const error = isError
+        ? getApiErrorMessage(queryError, "No se pudieron cargar las métricas del dashboard.")
+        : null;
 
     const s = data?.summary;
     const confirmedPercent =
@@ -218,7 +177,7 @@ export default function DashboardCharts() {
                             <button
                                 key={p.value}
                                 type="button"
-                                onClick={() => setPeriod(p.value)}
+                                onClick={() => dispatch(setDashboardPeriod(p.value))}
                                 aria-pressed={selected}
                                 className={`py-1.5 px-3 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                                     selected
@@ -258,7 +217,7 @@ export default function DashboardCharts() {
                     </div>
                     <button
                         type="button"
-                        onClick={load}
+                        onClick={() => refetch()}
                         className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-[#0b3a60] text-white hover:bg-[#082a46] transition-colors cursor-pointer shrink-0"
                     >
                         <RefreshCw className="w-3.5 h-3.5" />

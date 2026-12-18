@@ -2,11 +2,17 @@
 
 import { useState } from "react";
 import type { DeleteTarget } from "../domain/expenses.types";
-import * as api from "../infrastructure/expenses.api";
+import {
+    useDeleteExpenseMutation,
+    useDeleteFixedExpenseMutation,
+} from "@/store/api/finance-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 export function useExpenseDelete() {
     const [target, setTarget] = useState<DeleteTarget | null>(null);
-    const [submitting, setSubmitting] = useState(false);
+    const [deleteExpense, { isLoading: deletingExpense }] = useDeleteExpenseMutation();
+    const [deleteFixedExpense, { isLoading: deletingFixed }] = useDeleteFixedExpenseMutation();
+    const submitting = deletingExpense || deletingFixed;
 
     const requestDelete = (id: string, type: "expense" | "fixed", label: string) => {
         setTarget({ id, type, label });
@@ -19,20 +25,18 @@ export function useExpenseDelete() {
             throw new Error("No hay registro para eliminar");
         }
 
-        setSubmitting(true);
-
         try {
             if (target.type === "fixed") {
-                await api.deleteFixedExpense(target.id);
+                await deleteFixedExpense(target.id).unwrap();
             } else {
-                await api.deleteExpense(target.id);
+                await deleteExpense(target.id).unwrap();
             }
 
             const message = target.type === "fixed" ? "Gasto fijo eliminado" : "Gasto eliminado";
             setTarget(null);
             return message;
-        } finally {
-            setSubmitting(false);
+        } catch (error) {
+            throw new Error(getApiErrorMessage(error, "Error al eliminar el gasto"));
         }
     };
 

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Plus, ArrowRight, Calendar, MapPin, Receipt } from "lucide-react";
 import Button from "@/components/ui/button";
 import Chip from "@/components/ui/chip";
-import DashboardCharts from "./DashboardCharts";
+import DashboardChartsLoader from "./DashboardChartsLoader";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -51,7 +51,7 @@ export default async function CMSDashboard() {
             </header>
 
             {/* Period Analytics & Charts */}
-            <DashboardCharts />
+            <DashboardChartsLoader />
 
             {/* Upcoming Shifts */}
             <section className="space-y-4 pt-4">

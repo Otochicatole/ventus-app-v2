@@ -1,49 +1,13 @@
-"use client";
-
-import { useState, useEffect } from "react";
 import { ShoppingBag, Layers } from "lucide-react";
+import { prisma } from "@/lib/prisma";
 
-type Product = {
-    id: string;
-    name: string;
-    description: string | null;
-    price: number;
-    stock: number | null;
-    active: boolean;
-};
+export const revalidate = 60;
 
-export default function ProductsPublicPage() {
-    const [products, setProducts] = useState<Product[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        const fetchProducts = async () => {
-            try {
-                const res = await fetch("/api/products", { cache: "no-store" });
-                if (res.ok) {
-                    const data = await res.json();
-                    setProducts(data.filter((product: Product) => product.active));
-                }
-            } catch (error) {
-                console.error("Error fetching products:", error);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchProducts();
-    }, []);
-
-    if (loading) {
-        return (
-            <div className="min-h-dvh bg-stone-50 py-16 px-6 sm:px-12">
-                <div className="max-w-6xl mx-auto flex items-center gap-3 py-12">
-                    <div className="animate-spin rounded-full h-6 w-6 border-2 border-[#0b3a60] border-t-transparent" />
-                    <p className="text-stone-700 text-sm font-medium">Cargando productos...</p>
-                </div>
-            </div>
-        );
-    }
+export default async function ProductsPublicPage() {
+    const products = await prisma.product.findMany({
+        where: { active: true },
+        orderBy: { name: "asc" },
+    });
 
     return (
         <div className="min-h-dvh bg-stone-50 py-16 px-6 sm:px-12">

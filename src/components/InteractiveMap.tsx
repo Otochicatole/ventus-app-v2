@@ -1,63 +1,50 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import { MapPin, Navigation } from "lucide-react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { isValidCoordinates } from "@/lib/coordinates";
-
-// Interface para las ubicaciones obtenidas de la base de datos
-interface LocationData {
-    id: string;
-    name: string;
-    address: string;
-    latitude: number | null;
-    longitude: number | null;
-    createdAt: string;
-    updatedAt: string;
-}
+import { useGetLocationsQuery, type LocationItem } from "@/store/api/catalog-api";
 
 export default function InteractiveMap() {
     const mapContainerRef = useRef<HTMLDivElement>(null);
     const mapRef = useRef<maplibregl.Map | null>(null);
     const markersRef = useRef<{ [id: string]: maplibregl.Marker }>({});
 
-    const [locations, setLocations] = useState<LocationData[]>([]);
-    const [loading, setLoading] = useState<boolean>(true);
-    const [error, setError] = useState<string | null>(null);
-    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const { data: locations = [], isLoading: loading, isError } = useGetLocationsQuery();
+    const [manualSelectedId, setManualSelectedId] = useState<string | null>(null);
 
     const mappableLocations = useMemo(
         () => locations.filter((loc) => isValidCoordinates(loc.latitude, loc.longitude)),
         [locations]
     );
 
-    // 1. Obtener ubicaciones desde la base de datos
-    useEffect(() => {
-        const fetchLocations = async () => {
-            try {
-                const res = await fetch("/api/locations", { cache: "no-store" });
-                if (!res.ok) throw new Error("Error al consultar ubicaciones");
-                const data: LocationData[] = await res.json();
+    const selectedId = useMemo(() => {
+        if (manualSelectedId && locations.some((loc) => loc.id === manualSelectedId)) {
+            return manualSelectedId;
+        }
+        return mappableLocations[0]?.id ?? locations[0]?.id ?? null;
+    }, [locations, manualSelectedId, mappableLocations]);
 
-                setLocations(data);
-                const firstMappable = data.find((loc) =>
-                    isValidCoordinates(loc.latitude, loc.longitude)
-                );
-                if (firstMappable) {
-                    setSelectedId(firstMappable.id);
-                } else if (data.length > 0) {
-                    setSelectedId(data[0].id);
-                }
-            } catch (err) {
-                console.error("Error al cargar ubicaciones del mapa:", err);
-                setError("No se pudo cargar la información de las sucursales.");
-            } finally {
-                setLoading(false);
-            }
-        };
+    const error = isError ? "No se pudo cargar la información de las sucursales." : null;
 
-        fetchLocations();
+    // Función para manejar la selección de una sucursal y la transición de cámara
+    const handleSelectLocation = useCallback((loc: LocationItem) => {
+        setManualSelectedId(loc.id);
+
+        if (mapRef.current && isValidCoordinates(loc.latitude, loc.longitude)) {
+            // Animación suave de planeo (flyTo) inclinando aún más la cámara para apreciar el relieve 3D
+            mapRef.current.flyTo({
+                center: [loc.longitude!, loc.latitude!],
+                zoom: 16.5,
+                pitch: 55, // Inclinación en 3D acentuada al hacer zoom
+                bearing: -15, // Ligera rotación para apreciar las fachadas de los edificios
+                speed: 1.2,
+                curve: 1.4,
+                essential: true
+            });
+        }
     }, []);
 
     // 2. Inicializar MapLibre GL con 3D habilitado
@@ -296,7 +283,7 @@ export default function InteractiveMap() {
                 map = null;
             }
         };
-    }, [loading, mappableLocations]);
+    }, [loading, mappableLocations, handleSelectLocation]);
 
     // 4. Actualizar visualmente los marcadores cuando cambia la selección
     useEffect(() => {
@@ -352,28 +339,10 @@ export default function InteractiveMap() {
         });
     }, [selectedId, mappableLocations]);
 
-    // Función para manejar la selección de una sucursal y la transición de cámara
-    const handleSelectLocation = (loc: LocationData) => {
-        setSelectedId(loc.id);
-        
-        if (mapRef.current && isValidCoordinates(loc.latitude, loc.longitude)) {
-            // Animación suave de planeo (flyTo) inclinando aún más la cámara para apreciar el relieve 3D
-            mapRef.current.flyTo({
-                center: [loc.longitude!, loc.latitude!],
-                zoom: 16.5,
-                pitch: 55, // Inclinación en 3D acentuada al hacer zoom
-                bearing: -15, // Ligera rotación para apreciar las fachadas de los edificios
-                speed: 1.2,
-                curve: 1.4,
-                essential: true
-            });
-        }
-    };
-
     const activeLocation = locations.find((l) => l.id === selectedId);
 
     return (
-        <section id="locales-section" className="bg-stone-100 py-20 sm:py-28 px-6 sm:px-12 md:px-24">
+        <section className="bg-stone-100 py-20 sm:py-28 px-6 sm:px-12 md:px-24">
             <div className="max-w-7xl mx-auto space-y-12">
                 
                 {/* Encabezado del Módulo */}

@@ -1,47 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Calendar, MapPin, Clock, Search } from "lucide-react";
 import Chip from "@/components/ui/chip";
 import Input from "@/components/ui/input";
-
-type ConfirmedShift = {
-    id: string;
-    name: string;
-    lastName: string;
-    maskedEmail: string;
-    date: string;
-    time: string;
-    location: {
-        name: string;
-        address: string;
-    };
-};
+import { useGetConfirmedShiftsQuery, type ConfirmedShiftItem } from "@/store/api/shifts-api";
 
 export default function ConfirmedShiftsPage() {
-    const [shifts, setShifts] = useState<ConfirmedShift[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { data: shifts = [], isLoading: loading } = useGetConfirmedShiftsQuery();
     const [searchTerm, setSearchTerm] = useState("");
-
-    useEffect(() => {
-        const fetchShifts = async () => {
-            try {
-                const res = await fetch("/api/public/confirmed-shifts", {
-                    cache: "no-store",
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    setShifts(data);
-                }
-            } catch (error) {
-                console.error("Error fetching confirmed shifts:", error);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchShifts();
-    }, []);
 
     const filteredShifts = shifts.filter((shift) => {
         const searchLower = searchTerm.toLowerCase();
@@ -64,7 +31,7 @@ export default function ConfirmedShiftsPage() {
         }
         acc[dateStr].push(shift);
         return acc;
-    }, {} as Record<string, ConfirmedShift[]>);
+    }, {} as Record<string, ConfirmedShiftItem[]>);
 
     const sortedDates = Object.keys(groupedShifts).sort();
 

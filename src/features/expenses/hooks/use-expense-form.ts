@@ -3,7 +3,11 @@
 import { useState } from "react";
 import type { ExpenseFormState, ExpenseRecord } from "../domain/expenses.types";
 import { getTodayDateInput } from "../domain/finance";
-import * as api from "../infrastructure/expenses.api";
+import {
+    useCreateExpenseMutation,
+    useUpdateExpenseMutation,
+} from "@/store/api/finance-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 function defaultForm(): ExpenseFormState {
     return { name: "", amount: "", description: "", spentAt: getTodayDateInput() };
@@ -13,7 +17,9 @@ export function useExpenseForm() {
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editing, setEditing] = useState<ExpenseRecord | null>(null);
     const [form, setForm] = useState<ExpenseFormState>(defaultForm);
-    const [submitting, setSubmitting] = useState(false);
+    const [createExpense, { isLoading: creating }] = useCreateExpenseMutation();
+    const [updateExpense, { isLoading: updating }] = useUpdateExpenseMutation();
+    const submitting = creating || updating;
 
     const open = (expense?: ExpenseRecord) => {
         if (expense) {
@@ -43,20 +49,18 @@ export function useExpenseForm() {
     };
 
     const submit = async (): Promise<string> => {
-        setSubmitting(true);
-
         try {
             if (editing) {
-                await api.updateExpense(editing.id, form);
+                await updateExpense({ id: editing.id, body: form }).unwrap();
                 close();
                 return "Gasto actualizado";
             }
 
-            await api.createExpense(form);
+            await createExpense(form).unwrap();
             close();
             return "Gasto agregado";
-        } finally {
-            setSubmitting(false);
+        } catch (error) {
+            throw new Error(getApiErrorMessage(error, "Error al guardar gasto"));
         }
     };
 

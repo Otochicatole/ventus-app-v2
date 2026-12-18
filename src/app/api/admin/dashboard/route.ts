@@ -77,157 +77,103 @@ export async function GET(request: Request) {
         todayEnd.setHours(23, 59, 59, 999);
 
         const [
-            // Summary totals
-            totalShifts,
-            confirmedShifts,
-            pendingShifts,
+            shiftsInPeriod,
             todayShifts,
-            totalLocations,
+            locations,
             totalServices,
-            totalProducts,
-            totalReviews,
-            avgRating,
-
-            // Financial
-            incomeAgg,
-            paymentsCount,
-            expenseAgg,
-            expensesCount,
-            fixedExpenses,
-            paidServicesWithProducts,
             catalogProducts,
-
-            // Time series: shifts per day in range
-            shiftsPerDay,
-            // Time series: income per day in range
-            incomePerDay,
-
-            // Shifts by location
-            shiftsByLocation,
-
-            // Recent reviews
+            reviewStats,
             recentReviews,
+            paidServicesInPeriod,
+            expenseAgg,
+            fixedExpenses,
         ] = await Promise.all([
-            prisma.shift.count({ where: { date: { gte: start, lte: end } } }),
-            prisma.shift.count({ where: { confirmed: true, date: { gte: start, lte: end } } }),
-            prisma.shift.count({ where: { confirmed: false, date: { gte: start, lte: end } } }),
-            prisma.shift.count({ where: { date: { gte: todayStart, lte: todayEnd } } }),
-            prisma.location.count(),
-            prisma.service.count({ where: { active: true } }),
-            prisma.product.count({ where: { active: true } }),
-            prisma.review.count(),
-            prisma.review.aggregate({ _avg: { rating: true } }),
-
-            // Financial
-            prisma.clientPaidService.aggregate({
-                where: { paidAt: { gte: start, lte: end } },
-                _sum: { payment: true },
-            }),
-            prisma.clientPaidService.count({
-                where: { paidAt: { gte: start, lte: end } },
-            }),
-            prisma.expense.aggregate({
-                where: { spentAt: { gte: start, lte: end } },
-                _sum: { amount: true },
-            }),
-            prisma.expense.count({
-                where: { spentAt: { gte: start, lte: end } },
-            }),
-            prisma.fixedExpense.findMany({
-                where: { startsAt: { lte: end } },
-            }),
-            prisma.clientPaidService.findMany({
-                where: { paidAt: { gte: start, lte: end } },
-                select: { productsBought: true },
-            }),
-            prisma.product.findMany({
-                select: { name: true, price: true },
-            }),
-
-            // Shifts grouped by date
             prisma.shift.findMany({
                 where: { date: { gte: start, lte: end } },
-                select: { date: true, confirmed: true },
+                select: { date: true, confirmed: true, locationId: true },
             }),
-
-            // Income grouped by paidAt date
-            prisma.clientPaidService.findMany({
-                where: { paidAt: { gte: start, lte: end } },
-                select: { paidAt: true, payment: true },
+            prisma.shift.count({ where: { date: { gte: todayStart, lte: todayEnd } } }),
+            prisma.location.findMany({ select: { id: true, name: true } }),
+            prisma.service.count({ where: { active: true } }),
+            prisma.product.findMany({
+                select: { name: true, price: true, active: true },
             }),
-
-            // Shifts by location
-            prisma.shift.groupBy({
-                by: ["locationId"],
-                where: { date: { gte: start, lte: end } },
-                _count: true,
-            }),
-
-            // Recent reviews
+            prisma.review.aggregate({ _avg: { rating: true }, _count: true }),
             prisma.review.findMany({
                 take: 5,
                 orderBy: { createdAt: "desc" },
                 select: { author: true, rating: true, comment: true, createdAt: true },
             }),
+            prisma.clientPaidService.findMany({
+                where: { paidAt: { gte: start, lte: end } },
+                select: { paidAt: true, payment: true, productsBought: true },
+            }),
+            prisma.expense.aggregate({
+                where: { spentAt: { gte: start, lte: end } },
+                _sum: { amount: true },
+                _count: true,
+            }),
+            prisma.fixedExpense.findMany({
+                where: { startsAt: { lte: end } },
+            }),
         ]);
 
-        // Build day-by-day time series for shifts
         const days = getDaysBetween(start, end);
         const shiftsByDayMap: Record<string, { total: number; confirmed: number }> = {};
         for (const d of days) shiftsByDayMap[d] = { total: 0, confirmed: 0 };
-        for (const s of shiftsPerDay) {
+
+        let confirmedShifts = 0;
+        let pendingShifts = 0;
+        const shiftsByLocationMap = new Map<string, number>();
+
+        for (const s of shiftsInPeriod) {
+            if (s.confirmed) confirmedShifts += 1;
+            else pendingShifts += 1;
+
+            shiftsByLocationMap.set(s.locationId, (shiftsByLocationMap.get(s.locationId) ?? 0) + 1);
+
             const d = s.date.toISOString().split("T")[0];
             if (shiftsByDayMap[d]) {
                 shiftsByDayMap[d].total++;
                 if (s.confirmed) shiftsByDayMap[d].confirmed++;
             }
         }
+
+        const totalShifts = shiftsInPeriod.length;
         const shiftsChart = days.map((d) => ({
             date: d,
             total: shiftsByDayMap[d].total,
             confirmed: shiftsByDayMap[d].confirmed,
         }));
 
-        // Build day-by-day income series
-        const incomeByDayMap: Record<string, number> = {};
-        for (const d of days) incomeByDayMap[d] = 0;
-        for (const p of incomePerDay) {
-            const d = p.paidAt.toISOString().split("T")[0];
-            if (incomeByDayMap[d] !== undefined) incomeByDayMap[d] += p.payment;
-        }
-        const incomeChart = days.map((d) => ({
-            date: d,
-            income: Math.round(incomeByDayMap[d] * 100) / 100,
-        }));
-
-        // Resolve location names
-        const locationIds = shiftsByLocation.map((s) => s.locationId);
-        const locations = await prisma.location.findMany({
-            where: { id: { in: locationIds } },
-            select: { id: true, name: true },
-        });
-        const locationChart = shiftsByLocation
-            .map((s) => ({
-                name: locations.find((l) => l.id === s.locationId)?.name ?? "Desconocido",
-                turnos: s._count,
+        const locationNameById = new Map(locations.map((loc) => [loc.id, loc.name]));
+        const locationChart = Array.from(shiftsByLocationMap.entries())
+            .map(([locationId, turnos]) => ({
+                name: locationNameById.get(locationId) ?? "Desconocido",
+                turnos,
             }))
             .sort((a, b) => b.turnos - a.turnos);
 
-        const fixedOccurrences = getFixedExpenseOccurrences(fixedExpenses, {
-            start,
-            end: new Date(end.getTime() + 1),
-        });
-        const fixedExpensesTotal = fixedOccurrences.reduce((sum, item) => sum + item.amount, 0);
-
         const productPriceByName = new Map<string, number>();
+        let totalProducts = 0;
         for (const product of catalogProducts) {
+            if (product.active) totalProducts += 1;
             productPriceByName.set(product.name, product.price);
             productPriceByName.set(product.name.trim().toLowerCase(), product.price);
         }
 
+        const incomeByDayMap: Record<string, number> = {};
+        for (const d of days) incomeByDayMap[d] = 0;
+
+        let income = 0;
         let productsSoldCount = 0;
         let productsSoldTotal = 0;
-        for (const record of paidServicesWithProducts) {
+
+        for (const record of paidServicesInPeriod) {
+            income += record.payment;
+            const d = record.paidAt.toISOString().split("T")[0];
+            if (incomeByDayMap[d] !== undefined) incomeByDayMap[d] += record.payment;
+
             for (const productName of record.productsBought) {
                 productsSoldCount += 1;
                 productsSoldTotal +=
@@ -237,7 +183,17 @@ export async function GET(request: Request) {
             }
         }
 
-        const income = incomeAgg._sum.payment ?? 0;
+        const incomeChart = days.map((d) => ({
+            date: d,
+            income: Math.round(incomeByDayMap[d] * 100) / 100,
+        }));
+
+        const fixedOccurrences = getFixedExpenseOccurrences(fixedExpenses, {
+            start,
+            end: new Date(end.getTime() + 1),
+        });
+        const fixedExpensesTotal = fixedOccurrences.reduce((sum, item) => sum + item.amount, 0);
+
         const normalExpenses = expenseAgg._sum.amount ?? 0;
         const expenses = normalExpenses + fixedExpensesTotal;
 
@@ -248,16 +204,16 @@ export async function GET(request: Request) {
                 confirmedShifts,
                 pendingShifts,
                 todayShifts,
-                totalLocations,
+                totalLocations: locations.length,
                 totalServices,
                 totalProducts,
-                totalReviews,
-                avgRating: Math.round((avgRating._avg.rating ?? 0) * 10) / 10,
+                totalReviews: reviewStats._count,
+                avgRating: Math.round((reviewStats._avg.rating ?? 0) * 10) / 10,
                 income,
-                paymentsCount,
+                paymentsCount: paidServicesInPeriod.length,
                 expenses,
                 normalExpenses,
-                expensesCount,
+                expensesCount: expenseAgg._count,
                 fixedExpensesTotal,
                 fixedOccurrencesCount: fixedOccurrences.length,
                 productsSoldCount,

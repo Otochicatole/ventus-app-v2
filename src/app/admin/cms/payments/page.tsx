@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useMemo } from "react";
 import {
     Plus,
     Edit2,
@@ -31,38 +31,29 @@ import {
     type PaymentMethodEntry,
     type PaymentMethodType,
 } from "@/lib/payment-methods";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import {
+    setPaymentsDateFilter,
+    setPaymentsShowAll,
+    togglePaymentsSortOrder,
+} from "@/store/slices/cms-ui-slice";
+import {
+    useGetProductsQuery,
+    useGetServicesQuery,
+    type ProductItem,
+} from "@/store/api/catalog-api";
+import {
+    useCreatePaymentMutation,
+    useDeletePaymentMutation,
+    useGetPaymentsQuery,
+    useUpdatePaymentMutation,
+    type PaymentRecord,
+} from "@/store/api/finance-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 type PaymentMethodFormRow = {
     method: PaymentMethodType | "";
     amount: string;
-};
-
-type ClientPaidService = {
-    id: string;
-    fullName: string;
-    payment: number;
-    description: string | null;
-    servicesPerformed: string[];
-    productsBought?: string[];
-    paymentMethods?: PaymentMethodEntry[] | null;
-    paidAt: string;
-    createdAt: string;
-    updatedAt: string;
-};
-
-type Service = {
-    id: string;
-    name: string;
-    price: number;
-    active: boolean;
-};
-
-type Product = {
-    id: string;
-    name: string;
-    price: number;
-    stock?: number | null;
-    active: boolean;
 };
 
 function getTodayStr() {
@@ -71,17 +62,25 @@ function getTodayStr() {
 }
 
 export default function PaymentsPage() {
-    const [records, setRecords] = useState<ClientPaidService[]>([]);
-    const [services, setServices] = useState<Service[]>([]);
-    const [products, setProducts] = useState<Product[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [searchTerm, setSearchTerm] = useState("");
-    const [dateFilter, setDateFilter] = useState<string>(getTodayStr());
-    const [showAll, setShowAll] = useState(false);
-    const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+    const dispatch = useAppDispatch();
+    const { dateFilter, showAll, sortOrder } = useAppSelector((state) => state.cmsUi.payments);
 
+    const { data: records = [], isLoading: loading } = useGetPaymentsQuery({
+        date: dateFilter,
+        showAll,
+    });
+    const { data: allServices = [] } = useGetServicesQuery();
+    const { data: allProducts = [] } = useGetProductsQuery();
+    const services = useMemo(() => allServices.filter((s) => s.active), [allServices]);
+    const products = useMemo(() => allProducts.filter((p) => p.active), [allProducts]);
+
+    const [createPayment] = useCreatePaymentMutation();
+    const [updatePayment] = useUpdatePaymentMutation();
+    const [deletePayment] = useDeletePaymentMutation();
+
+    const [searchTerm, setSearchTerm] = useState("");
     const [isDialogOpen, setIsDialogOpen] = useState(false);
-    const [editingRecord, setEditingRecord] = useState<ClientPaidService | null>(null);
+    const [editingRecord, setEditingRecord] = useState<PaymentRecord | null>(null);
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const [formData, setFormData] = useState({
         fullName: "",
@@ -101,52 +100,7 @@ export default function PaymentsPage() {
     } | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
-    const fetchServices = async () => {
-        try {
-            const res = await fetch("/api/services", { cache: "no-store" });
-            const data = await res.json();
-            setServices(data.filter((s: Service) => s.active));
-        } catch (error) {
-            console.error("Error fetching services:", error);
-        }
-    };
-
-    const fetchProducts = async () => {
-        try {
-            const res = await fetch("/api/products", { cache: "no-store" });
-            const data = await res.json();
-            setProducts(data.filter((p: Product) => p.active));
-        } catch (error) {
-            console.error("Error fetching products:", error);
-        }
-    };
-
-    const fetchRecords = useCallback(async () => {
-        setLoading(true);
-        try {
-            const url = showAll
-                ? "/api/client-paid-services"
-                : `/api/client-paid-services?date=${dateFilter}`;
-            const res = await fetch(url, { cache: "no-store" });
-            const data = await res.json();
-            setRecords(data);
-        } catch (error) {
-            console.error("Error fetching records:", error);
-        } finally {
-            setLoading(false);
-        }
-    }, [dateFilter, showAll]);
-
-    useEffect(() => {
-        fetchServices();
-        fetchProducts();
-    }, []);
-
-    useEffect(() => {
-        fetchRecords();
-    }, [fetchRecords]);
-
-    const handleOpenDialog = (record?: ClientPaidService) => {
+    const handleOpenDialog = (record?: PaymentRecord) => {
         setProductSearch("");
         setIsProductDropdownOpen(false);
         setFormError(null);
@@ -244,7 +198,7 @@ export default function PaymentsPage() {
         });
     };
 
-    const handleSelectProductAutocomplete = (product: Product) => {
+    const handleSelectProductAutocomplete = (product: ProductItem) => {
         if (!formData.productsBought.includes(product.name)) {
             handleToggleProduct(product.name);
         }
@@ -445,28 +399,20 @@ export default function PaymentsPage() {
         setSubmitting(true);
 
         try {
-            const url = editingRecord
-                ? `/api/client-paid-services/${editingRecord.id}`
-                : "/api/client-paid-services";
-            const method = editingRecord ? "PUT" : "POST";
+            const payload = {
+                fullName: formData.fullName,
+                payment: formData.payment,
+                description: formData.description,
+                servicesPerformed: formData.servicesPerformed,
+                productsBought: formData.productsBought,
+                paidAt: formData.paidAt,
+                paymentMethods: payloadPaymentMethods ?? [],
+            };
 
-            const res = await fetch(url, {
-                method,
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    fullName: formData.fullName,
-                    payment: formData.payment,
-                    description: formData.description,
-                    servicesPerformed: formData.servicesPerformed,
-                    productsBought: formData.productsBought,
-                    paidAt: formData.paidAt,
-                    ...(payloadPaymentMethods ? { paymentMethods: payloadPaymentMethods } : {}),
-                }),
-            });
-
-            if (!res.ok) {
-                const data = await res.json();
-                throw new Error(data.error || "Error al guardar cobro");
+            if (editingRecord) {
+                await updatePayment({ id: editingRecord.id, body: payload }).unwrap();
+            } else {
+                await createPayment(payload).unwrap();
             }
 
             setMessage({
@@ -477,9 +423,8 @@ export default function PaymentsPage() {
             });
 
             handleCloseDialog();
-            fetchRecords();
         } catch (error) {
-            setFormError(error instanceof Error ? error.message : "Error al guardar cobro");
+            setFormError(getApiErrorMessage(error, "Error al guardar cobro"));
         } finally {
             setSubmitting(false);
         }
@@ -489,14 +434,8 @@ export default function PaymentsPage() {
         if (!deleteId) return;
 
         try {
-            const res = await fetch(`/api/client-paid-services/${deleteId}`, {
-                method: "DELETE",
-            });
-
-            if (!res.ok) throw new Error("Error al eliminar cobro");
-
+            await deletePayment(deleteId).unwrap();
             setMessage({ type: "success", text: "Cobro eliminado exitosamente" });
-            fetchRecords();
         } catch {
             setMessage({ type: "error", text: "Error al eliminar cobro" });
         } finally {
@@ -527,18 +466,15 @@ export default function PaymentsPage() {
     const totalPayments = filteredRecords.reduce((sum, r) => sum + r.payment, 0);
 
     const handleShowAll = () => {
-        setShowAll(true);
-        setDateFilter("");
+        dispatch(setPaymentsShowAll(true));
     };
 
     const handleFilterDate = (date: string) => {
-        setShowAll(false);
-        setDateFilter(date);
+        dispatch(setPaymentsDateFilter(date));
     };
 
     const handleFilterToday = () => {
-        setShowAll(false);
-        setDateFilter(getTodayStr());
+        dispatch(setPaymentsDateFilter(getTodayStr()));
     };
 
     if (loading) {
@@ -612,7 +548,7 @@ export default function PaymentsPage() {
                     <Button
                         variant="outlined"
                         size="small"
-                        onClick={() => setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))}
+                        onClick={() => dispatch(togglePaymentsSortOrder())}
                         startIcon={<ArrowUpDown className="w-4 h-4" />}
                     >
                         {sortOrder === "desc" ? "Recientes" : "Antiguos"}

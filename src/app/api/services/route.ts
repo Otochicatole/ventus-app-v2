@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/auth-guard";
 
 export async function GET() {
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
             },
         });
 
+        revalidatePath("/services");
+        revalidatePath("/");
         return NextResponse.json(service, { status: 201 });
     } catch (error) {
         if (error instanceof Error && error.message.includes("autenticado")) {

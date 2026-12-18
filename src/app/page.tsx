@@ -1,61 +1,53 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ArrowRight, Clock } from "lucide-react";
 import dynamic from "next/dynamic";
+import {
+  useGetLocationsQuery,
+  useGetReviewsQuery,
+  useGetServicesQuery,
+  useCreateReviewMutation,
+} from "@/store/api/catalog-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
+
+const MapPlaceholder = () => (
+  <div className="bg-stone-100 py-20 px-6 sm:px-12 md:px-24">
+    <div className="max-w-7xl mx-auto space-y-10">
+      <div className="h-10 bg-stone-200 w-64" />
+      <div className="grid lg:grid-cols-12 gap-6 h-[560px]">
+        <div className="lg:col-span-4 bg-white h-full" />
+        <div className="lg:col-span-8 bg-stone-200 h-full" />
+      </div>
+    </div>
+  </div>
+);
 
 const InteractiveMap = dynamic(() => import("@/components/InteractiveMap"), {
   ssr: false,
-  loading: () => (
-    <div className="bg-stone-100 py-20 px-6 sm:px-12 md:px-24">
-      <div className="max-w-7xl mx-auto space-y-10">
-        <div className="h-10 bg-stone-200 w-64" />
-        <div className="grid lg:grid-cols-12 gap-6 h-[560px]">
-          <div className="lg:col-span-4 bg-white h-full" />
-          <div className="lg:col-span-8 bg-stone-200 h-full" />
-        </div>
-      </div>
-    </div>
-  ),
+  loading: () => <MapPlaceholder />,
 });
-
-type Service = {
-  id: string;
-  name: string;
-  description: string | null;
-  price: number;
-  duration: number;
-  active: boolean;
-};
-
-type Review = {
-  id: string;
-  author: string;
-  rating: number;
-  comment: string;
-  createdAt: string;
-};
-
-type LocationSummary = {
-  id: string;
-  _count?: {
-    timeSlots?: number;
-  };
-};
 
 export default function Home() {
   const prefersReducedMotion = useReducedMotion();
 
-  const [services, setServices] = useState<Service[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [hasBookingTimeSlots, setHasBookingTimeSlots] = useState(false);
+  const { data: allServices = [], isLoading: loading } = useGetServicesQuery();
+  const { data: locations = [] } = useGetLocationsQuery();
+  const { data: reviews = [], isLoading: reviewsLoading } = useGetReviewsQuery();
+  const [createReview, { isLoading: submitLoading }] = useCreateReviewMutation();
 
-  const [reviews, setReviews] = useState<Review[]>([]);
-  const [reviewsLoading, setReviewsLoading] = useState(true);
-  const [submitLoading, setSubmitLoading] = useState(false);
+  const services = useMemo(() => allServices.filter((s) => s.active), [allServices]);
+  const hasBookingTimeSlots = useMemo(
+    () => locations.some((loc) => (loc._count?.timeSlots ?? 0) > 0),
+    [locations]
+  );
+
+  const mapSectionRef = useRef<HTMLDivElement>(null);
+  const [shouldLoadMap, setShouldLoadMap] = useState(false);
+
   const [formAuthor, setFormAuthor] = useState("");
   const [formRating, setFormRating] = useState(5);
   const [formComment, setFormComment] = useState("");
@@ -64,88 +56,53 @@ export default function Home() {
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   useEffect(() => {
-    const fetchServices = async () => {
-      try {
-        const res = await fetch("/api/services", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          setServices(data.filter((s: Service) => s.active));
-        }
-      } catch (error) {
-        console.error("Error fetching services:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
+    if (shouldLoadMap) return;
+    if (typeof window !== "undefined" && window.location.hash === "#locales-section") {
+      const id = window.requestAnimationFrame(() => setShouldLoadMap(true));
+      return () => window.cancelAnimationFrame(id);
+    }
 
-    const fetchReviews = async () => {
-      try {
-        const res = await fetch("/api/reviews", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          setReviews(data);
-        }
-      } catch (error) {
-        console.error("Error fetching reviews:", error);
-      } finally {
-        setReviewsLoading(false);
-      }
-    };
+    const node = mapSectionRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      const id = window.requestAnimationFrame(() => setShouldLoadMap(true));
+      return () => window.cancelAnimationFrame(id);
+    }
 
-    const fetchLocations = async () => {
-      try {
-        const res = await fetch("/api/locations", { cache: "no-store" });
-        if (res.ok) {
-          const data: LocationSummary[] = await res.json();
-          setHasBookingTimeSlots(
-            Array.isArray(data) && data.some((loc) => (loc._count?.timeSlots ?? 0) > 0)
-          );
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoadMap(true);
+          observer.disconnect();
         }
-      } catch (error) {
-        console.error("Error fetching locations:", error);
-      }
-    };
+      },
+      { rootMargin: "300px" }
+    );
 
-    fetchServices();
-    fetchReviews();
-    fetchLocations();
-  }, []);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLoadMap]);
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formComment.trim()) return;
 
-    setSubmitLoading(true);
     setSubmitError(null);
     setSubmitSuccess(false);
 
     try {
-      const res = await fetch("/api/reviews", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          author: formAuthor,
-          rating: formRating,
-          comment: formComment,
-        }),
-      });
+      await createReview({
+        author: formAuthor,
+        rating: formRating,
+        comment: formComment,
+      }).unwrap();
 
-      if (res.ok) {
-        const newReview = await res.json();
-        setReviews((prev) => [newReview, ...prev]);
-        setFormAuthor("");
-        setFormRating(5);
-        setFormComment("");
-        setSubmitSuccess(true);
-        setTimeout(() => setSubmitSuccess(false), 4500);
-      } else {
-        const data = await res.json();
-        setSubmitError(data.error || "Ocurrió un error al publicar tu opinión");
-      }
-    } catch {
-      setSubmitError("No se pudo conectar con el servidor. Intentalo de nuevo.");
-    } finally {
-      setSubmitLoading(false);
+      setFormAuthor("");
+      setFormRating(5);
+      setFormComment("");
+      setSubmitSuccess(true);
+      setTimeout(() => setSubmitSuccess(false), 4500);
+    } catch (err) {
+      setSubmitError(getApiErrorMessage(err, "Ocurrió un error al publicar tu opinión"));
     }
   };
 
@@ -165,14 +122,9 @@ export default function Home() {
       <section className="bg-stone-100 min-h-[calc(100dvh-4rem)] px-6 sm:px-10 lg:px-16 py-8 lg:py-10 flex items-center">
         <div className="max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
           <div className="lg:col-span-6 space-y-6">
-            <motion.h1
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, ease: editorialEase }}
-              className="font-serif font-normal text-[clamp(2.5rem,5.2vw,4.75rem)] leading-[1.03] tracking-[-0.03em] text-stone-950 max-w-[14ch]"
-            >
+            <h1 className="font-serif font-normal text-[clamp(2.5rem,5.2vw,4.75rem)] leading-[1.03] tracking-[-0.03em] text-stone-950 max-w-[14ch]">
               Corte clásico, navaja y oficio.
-            </motion.h1>
+            </h1>
 
             <motion.p
               initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
@@ -239,37 +191,29 @@ export default function Home() {
           </div>
 
           <div className="lg:col-span-6 relative">
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7, delay: 0.08, ease: editorialEase }}
-              className="ml-auto w-[86%] sm:w-[80%] lg:w-[84%] aspect-[4/5] max-h-[68dvh] overflow-clip bg-stone-200"
-            >
+            <div className="ml-auto w-[86%] sm:w-[80%] lg:w-[84%] aspect-[4/5] max-h-[68dvh] overflow-clip bg-stone-200">
               <Image
                 src="/images/hero-salon.jpg"
                 alt="Salón principal de Ventus Barbería con sillón clásico de cuero y nogal"
                 width={960}
                 height={1200}
+                sizes="(min-width: 1024px) 42vw, 86vw"
                 priority
                 className="w-full h-full object-cover"
               />
-            </motion.div>
+            </div>
 
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7, delay: 0.2, ease: editorialEase }}
-              className="w-[40%] sm:w-[36%] aspect-square -mt-20 sm:-mt-28 relative z-10 border-4 border-stone-100 overflow-clip bg-stone-900"
-            >
+            <div className="w-[40%] sm:w-[36%] aspect-square -mt-20 sm:-mt-28 relative z-10 border-4 border-stone-100 overflow-clip bg-stone-900">
               <Image
                 src="/images/hero-razor.jpg"
                 alt="Navaja de acero, tijera japonesa y brocha sobre pizarra"
                 width={720}
                 height={720}
+                sizes="(min-width: 1024px) 18vw, 40vw"
                 priority
                 className="w-full h-full object-cover"
               />
-            </motion.div>
+            </div>
           </div>
         </div>
       </section>
@@ -324,6 +268,7 @@ export default function Home() {
                 alt="Manos del barbero trabajando corte clásico a tijera sobre peine"
                 width={900}
                 height={1200}
+                sizes="(min-width: 1024px) 34vw, 58vw"
                 className="w-full h-full object-cover"
               />
             </motion.div>
@@ -336,6 +281,7 @@ export default function Home() {
                 alt="Estación de afeitado clásico con toallas blancas y grifería de bronce"
                 width={750}
                 height={1000}
+                sizes="(min-width: 1024px) 24vw, 42vw"
                 className="w-full h-full object-cover"
               />
             </motion.div>
@@ -442,8 +388,10 @@ export default function Home() {
         </div>
       </section>
 
-      {/* 4. LOCATIONS MAP — Interactive 3D MapLibre */}
-      <InteractiveMap />
+      {/* 4. LOCATIONS MAP — Interactive 3D MapLibre (lazy-mounted on scroll) */}
+      <div id="locales-section" ref={mapSectionRef} className="scroll-mt-16">
+        {shouldLoadMap ? <InteractiveMap /> : <MapPlaceholder />}
+      </div>
 
       {/* 5. REVIEWS SECTION — Featured Quotation + Anonymous Reviews */}
       <section
@@ -733,6 +681,7 @@ export default function Home() {
                 alt="Mostrador y espejos de Ventus Barbería al anochecer"
                 width={1600}
                 height={900}
+                sizes="(min-width: 1024px) 55vw, 100vw"
                 className="w-full h-full object-cover"
               />
             </div>

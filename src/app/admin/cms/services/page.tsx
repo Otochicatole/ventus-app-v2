@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { Plus, Edit2, Trash2, Search, Scissors, DollarSign, Clock, CheckCircle2, XCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import Button from "@/components/ui/button";
@@ -9,24 +9,24 @@ import Dialog, { DialogContent } from "@/components/ui/dialog";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
 import Alert from "@/components/ui/alert";
 import Chip from "@/components/ui/chip";
-
-type Service = {
-    id: string;
-    name: string;
-    description: string | null;
-    price: number;
-    duration: number;
-    active: boolean;
-    createdAt: string;
-    updatedAt: string;
-};
+import {
+    useCreateServiceMutation,
+    useDeleteServiceMutation,
+    useGetServicesQuery,
+    useUpdateServiceMutation,
+    type ServiceItem,
+} from "@/store/api/catalog-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 export default function ServicesPage() {
-    const [services, setServices] = useState<Service[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { data: services = [], isLoading: loading } = useGetServicesQuery();
+    const [createService] = useCreateServiceMutation();
+    const [updateService] = useUpdateServiceMutation();
+    const [deleteService] = useDeleteServiceMutation();
+
     const [searchTerm, setSearchTerm] = useState("");
     const [isDialogOpen, setIsDialogOpen] = useState(false);
-    const [editingService, setEditingService] = useState<Service | null>(null);
+    const [editingService, setEditingService] = useState<ServiceItem | null>(null);
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const [formData, setFormData] = useState({
         name: "",
@@ -41,25 +41,7 @@ export default function ServicesPage() {
     } | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
-    useEffect(() => {
-        fetchServices();
-    }, []);
-
-    const fetchServices = async () => {
-        try {
-            const res = await fetch("/api/services", {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setServices(data);
-        } catch (error) {
-            console.error("Error fetching services:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleOpenDialog = (service?: Service) => {
+    const handleOpenDialog = (service?: ServiceItem) => {
         if (service) {
             setEditingService(service);
             setFormData({
@@ -100,20 +82,10 @@ export default function ServicesPage() {
         setMessage(null);
 
         try {
-            const url = editingService
-                ? `/api/services/${editingService.id}`
-                : "/api/services";
-            const method = editingService ? "PUT" : "POST";
-
-            const res = await fetch(url, {
-                method,
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(formData),
-            });
-
-            if (!res.ok) {
-                const data = await res.json();
-                throw new Error(data.error || "Error al guardar servicio");
+            if (editingService) {
+                await updateService({ id: editingService.id, body: formData }).unwrap();
+            } else {
+                await createService(formData).unwrap();
             }
 
             setMessage({
@@ -124,11 +96,10 @@ export default function ServicesPage() {
             });
 
             handleCloseDialog();
-            fetchServices();
         } catch (error) {
             setMessage({
                 type: "error",
-                text: error instanceof Error ? error.message : "Error al guardar servicio",
+                text: getApiErrorMessage(error, "Error al guardar servicio"),
             });
         } finally {
             setSubmitting(false);
@@ -139,21 +110,12 @@ export default function ServicesPage() {
         if (!deleteId) return;
 
         try {
-            const res = await fetch(`/api/services/${deleteId}`, {
-                method: "DELETE",
-            });
-
-            if (!res.ok) {
-                throw new Error("Error al eliminar servicio");
-            }
-
+            await deleteService(deleteId).unwrap();
             setMessage({
                 type: "success",
                 text: "Servicio eliminado exitosamente",
             });
-
-            fetchServices();
-        } catch (error) {
+        } catch {
             setMessage({
                 type: "error",
                 text: "Error al eliminar servicio",

@@ -1,17 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { Home, Scissors, ShoppingBag, Calendar } from "lucide-react";
-
-type LocationWithSlots = {
-    id: string;
-    _count?: {
-        timeSlots?: number;
-    };
-};
+import { useGetLocationsQuery } from "@/store/api/catalog-api";
 
 const baseLinks = [
     { name: "Inicio", href: "/", icon: Home },
@@ -21,31 +14,8 @@ const baseLinks = [
 
 export default function Navbar() {
     const pathname = usePathname();
-    const [hasBookingTimeSlots, setHasBookingTimeSlots] = useState(false);
-
-    useEffect(() => {
-        let active = true;
-        const checkTimeSlots = async () => {
-            try {
-                const res = await fetch("/api/locations", { cache: "no-store" });
-                if (!res.ok) return;
-                const data: LocationWithSlots[] = await res.json();
-                if (active) {
-                    setHasBookingTimeSlots(
-                        Array.isArray(data) &&
-                            data.some((loc) => (loc._count?.timeSlots ?? 0) > 0)
-                    );
-                }
-            } catch {
-                // Keep booking CTAs hidden if availability cannot be verified
-            }
-        };
-
-        checkTimeSlots();
-        return () => {
-            active = false;
-        };
-    }, [pathname]);
+    const { data: locations = [] } = useGetLocationsQuery();
+    const hasBookingTimeSlots = locations.some((loc) => (loc._count?.timeSlots ?? 0) > 0);
 
     const mobileLinks = hasBookingTimeSlots
         ? [...baseLinks, { name: "Turnos", href: "/shifts", icon: Calendar }]

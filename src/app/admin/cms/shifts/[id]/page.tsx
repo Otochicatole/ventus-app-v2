@@ -1,79 +1,46 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useState, FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Calendar, Clock, MapPin, User, Mail, Phone, MessageSquare, CheckCircle2, Clock3 } from "lucide-react";
 import Button from "@/components/ui/button";
-
-type Shift = {
-    id: string;
-    name: string;
-    lastName: string;
-    email: string;
-    phone: string;
-    date: string;
-    time: string;
-    confirmed: boolean;
-    notes: string | null;
-    location: {
-        id: string;
-        name: string;
-        address: string;
-    };
-    createdAt: string;
-};
+import {
+    useConfirmShiftMutation,
+    useGetShiftByIdQuery,
+    useUpdateShiftNotesMutation,
+} from "@/store/api/shifts-api";
 
 export default function ShiftDetailPage() {
     const params = useParams();
     const router = useRouter();
-    const [shift, setShift] = useState<Shift | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [notes, setNotes] = useState("");
-    const [savingNotes, setSavingNotes] = useState(false);
-
-    useEffect(() => {
-        fetchShift();
-    }, []);
-
-    const fetchShift = async () => {
-        try {
-            const res = await fetch(`/api/shifts/${params.id}`, {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setShift(data);
-            setNotes(data.notes || "");
-        } catch (error) {
-            console.error("Error fetching shift:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
+    const shiftId = typeof params.id === "string" ? params.id : "";
+    const { data: shift, isLoading: loading } = useGetShiftByIdQuery(shiftId, {
+        skip: !shiftId,
+    });
+    const [confirmShift] = useConfirmShiftMutation();
+    const [updateShiftNotes, { isLoading: savingNotes }] = useUpdateShiftNotesMutation();
+    const [editedNotes, setEditedNotes] = useState<string | null>(null);
+    const notes = editedNotes ?? shift?.notes ?? "";
 
     const toggleConfirmed = async () => {
         if (!shift) return;
-        
+
         const wasConfirmed = shift.confirmed;
 
         try {
-            const res = await fetch(`/api/admin/shifts/${shift.id}/confirm`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ confirmed: !shift.confirmed }),
-            });
+            const updated = await confirmShift({
+                id: shift.id,
+                confirmed: !shift.confirmed,
+            }).unwrap();
 
-            if (res.ok) {
-                const updated = await res.json();
-                setShift(updated);
-                
-                if (!wasConfirmed && updated.confirmed) {
-                    const dateStr = updated.date.split("T")[0];
-                    const [year, month, day] = dateStr.split("-");
-                    const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-                    const formattedDate = date.toLocaleDateString("es-AR");
-                    
-                    const phone = updated.phone.replace(/\D/g, '');
-                    const message = `Hola ${updated.name}!
+            if (!wasConfirmed && updated.confirmed) {
+                const dateStr = updated.date.split("T")[0];
+                const [year, month, day] = dateStr.split("-");
+                const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+                const formattedDate = date.toLocaleDateString("es-AR");
+
+                const phone = updated.phone.replace(/\D/g, "");
+                const message = `Hola ${updated.name}!
 
 Tu turno ha sido *confirmado con exito*
 
@@ -84,10 +51,9 @@ Tu turno ha sido *confirmado con exito*
 Te esperamos!
 
 _Ventus Barberia_`;
-                    
-                    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-                    window.open(whatsappUrl, '_blank');
-                }
+
+                const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+                window.open(whatsappUrl, "_blank");
             }
         } catch (error) {
             console.error("Error toggling confirmed:", error);
@@ -98,22 +64,10 @@ _Ventus Barberia_`;
         e.preventDefault();
         if (!shift) return;
 
-        setSavingNotes(true);
         try {
-            const res = await fetch(`/api/admin/shifts/${shift.id}/notes`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ notes }),
-            });
-
-            if (res.ok) {
-                const updated = await res.json();
-                setShift(updated);
-            }
+            await updateShiftNotes({ id: shift.id, notes }).unwrap();
         } catch (error) {
             console.error("Error saving notes:", error);
-        } finally {
-            setSavingNotes(false);
         }
     };
 
@@ -285,7 +239,7 @@ _Ventus Barberia_`;
                 <form onSubmit={handleSaveNotes} className="space-y-3">
                     <textarea
                         value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
+                        onChange={(e) => setEditedNotes(e.target.value)}
                         rows={3}
                         placeholder="Escribir notas de seguimiento para este cliente o turno..."
                         className="w-full px-3.5 py-2.5 bg-white border border-stone-300 rounded-lg text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#0b3a60]/20 focus:border-[#0b3a60] transition-all resize-none"

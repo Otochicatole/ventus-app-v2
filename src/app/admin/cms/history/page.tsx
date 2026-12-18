@@ -1,64 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search, Package, MapPin, Calendar } from "lucide-react";
 import Button from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import Chip from "@/components/ui/chip";
-
-type Shift = {
-    id: string;
-    name: string;
-    lastName: string;
-    email: string;
-    phone: string;
-    date: string;
-    time: string;
-    confirmed: boolean;
-    notes: string | null;
-    location: {
-        id: string;
-        name: string;
-    };
-};
+import { useGetShiftsQuery } from "@/store/api/shifts-api";
 
 export default function HistoryPage() {
     const router = useRouter();
-    const [shifts, setShifts] = useState<Shift[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { data: allShifts = [], isLoading: loading } = useGetShiftsQuery();
     const [searchTerm, setSearchTerm] = useState("");
 
-    useEffect(() => {
-        fetchShifts();
-    }, []);
+    const shifts = useMemo(() => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
 
-    const fetchShifts = async () => {
-        try {
-            const res = await fetch("/api/shifts", {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            
-            const pastShifts = data.filter((shift: Shift) => {
-                const dateStr = shift.date.split("T")[0];
-                const [year, month, day] = dateStr.split("-");
-                const shiftDate = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-                shiftDate.setHours(0, 0, 0, 0);
-                return shiftDate < today;
-            });
-            
-            setShifts(pastShifts);
-        } catch (error) {
-            console.error("Error fetching shifts:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
+        return allShifts.filter((shift) => {
+            const dateStr = shift.date.split("T")[0];
+            const [year, month, day] = dateStr.split("-");
+            const shiftDate = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+            shiftDate.setHours(0, 0, 0, 0);
+            return shiftDate < today;
+        });
+    }, [allShifts]);
 
     const filteredShifts = shifts.filter((shift) => {
         if (!searchTerm) return true;

@@ -1,28 +1,19 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import { Search, Plus, MapPin, Calendar, X, History, CheckCircle2, Clock, Phone, Mail, Trash2, Eye } from "lucide-react";
 import Button from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import Chip from "@/components/ui/chip";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
-
-type Shift = {
-    id: string;
-    name: string;
-    lastName: string;
-    email: string;
-    phone: string;
-    date: string;
-    time: string;
-    confirmed: boolean;
-    notes: string | null;
-    location: {
-        id: string;
-        name: string;
-    };
-};
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { setShiftsDateFilter, setShiftsStatusFilter } from "@/store/slices/cms-ui-slice";
+import {
+    useConfirmShiftMutation,
+    useDeleteShiftMutation,
+    useGetShiftsQuery,
+} from "@/store/api/shifts-api";
 
 function getTodayDateStr() {
     const d = new Date();
@@ -30,60 +21,31 @@ function getTodayDateStr() {
 }
 
 export default function ShiftsPage() {
-    const [shifts, setShifts] = useState<Shift[]>([]);
-    const [loading, setLoading] = useState(true);
+    const dispatch = useAppDispatch();
+    const { statusFilter, dateFilter } = useAppSelector((state) => state.cmsUi.shifts);
+
+    const { data: shifts = [], isLoading: loading } = useGetShiftsQuery();
+    const [deleteShift, { isLoading: deleting }] = useDeleteShiftMutation();
+    const [confirmShift] = useConfirmShiftMutation();
+
     const [deleteId, setDeleteId] = useState<string | null>(null);
-    const [deleting, setDeleting] = useState(false);
     const [confirmingId, setConfirmingId] = useState<string | null>(null);
     const [searchTerm, setSearchTerm] = useState("");
-    const [statusFilter, setStatusFilter] = useState<"all" | "confirmed" | "pending">("all");
-    const [dateFilter, setDateFilter] = useState<string>("");
-
-    useEffect(() => {
-        fetchShifts();
-    }, []);
-
-    useEffect(() => {
-        const handleFocus = () => {
-            fetchShifts();
-        };
-
-        window.addEventListener("focus", handleFocus);
-        return () => window.removeEventListener("focus", handleFocus);
-    }, []);
-
-    const fetchShifts = async () => {
-        try {
-            const res = await fetch("/api/shifts", {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setShifts(data);
-        } catch (error) {
-            console.error("Error fetching shifts:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const handleDelete = async () => {
         if (!deleteId) return;
 
-        setDeleting(true);
         try {
-            const shiftToDelete = shifts.find(s => s.id === deleteId);
-            const res = await fetch(`/api/shifts/${deleteId}`, {
-                method: "DELETE",
-            });
+            const shiftToDelete = shifts.find((s) => s.id === deleteId);
+            await deleteShift(deleteId).unwrap();
 
-            if (res.ok) {
-                if (shiftToDelete) {
-                    const dateStr = shiftToDelete.date.split("T")[0];
-                    const [year, month, day] = dateStr.split("-");
-                    const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-                    const formattedDate = date.toLocaleDateString("es-AR");
-                    const phone = shiftToDelete.phone.replace(/\D/g, '');
-                    const message = `Hola ${shiftToDelete.name}!
+            if (shiftToDelete) {
+                const dateStr = shiftToDelete.date.split("T")[0];
+                const [year, month, day] = dateStr.split("-");
+                const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+                const formattedDate = date.toLocaleDateString("es-AR");
+                const phone = shiftToDelete.phone.replace(/\D/g, "");
+                const message = `Hola ${shiftToDelete.name}!
 
 Lamentamos informarte que tu turno ha sido *cancelado*.
 
@@ -94,49 +56,31 @@ Lamentamos informarte que tu turno ha sido *cancelado*.
 Disculpa las molestias. Podes reservar un nuevo turno cuando gustes.
 
 _Ventus Barberia_`;
-                    
-                    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-                    window.open(whatsappUrl, '_blank');
-                }
-                
-                setShifts(shifts.filter((shift) => shift.id !== deleteId));
-                setDeleteId(null);
+
+                const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+                window.open(whatsappUrl, "_blank");
             }
+
+            setDeleteId(null);
         } catch (error) {
             console.error("Error deleting shift:", error);
-        } finally {
-            setDeleting(false);
         }
     };
 
     const toggleConfirmed = async (shiftId: string, currentStatus: boolean) => {
         setConfirmingId(shiftId);
         try {
-            const res = await fetch(`/api/admin/shifts/${shiftId}/confirm`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ confirmed: !currentStatus }),
-            });
+            const updatedShift = shifts.find((s) => s.id === shiftId);
+            await confirmShift({ id: shiftId, confirmed: !currentStatus }).unwrap();
 
-            if (res.ok) {
-                const updatedShift = shifts.find(s => s.id === shiftId);
-                
-                setShifts(
-                    shifts.map((shift) =>
-                        shift.id === shiftId
-                            ? { ...shift, confirmed: !currentStatus }
-                            : shift
-                    )
-                );
+            if (!currentStatus && updatedShift) {
+                const dateStr = updatedShift.date.split("T")[0];
+                const [year, month, day] = dateStr.split("-");
+                const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+                const formattedDate = date.toLocaleDateString("es-AR");
 
-                if (!currentStatus && updatedShift) {
-                    const dateStr = updatedShift.date.split("T")[0];
-                    const [year, month, day] = dateStr.split("-");
-                    const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-                    const formattedDate = date.toLocaleDateString("es-AR");
-                    
-                    const phone = updatedShift.phone.replace(/\D/g, '');
-                    const message = `Hola ${updatedShift.name}!
+                const phone = updatedShift.phone.replace(/\D/g, "");
+                const message = `Hola ${updatedShift.name}!
 
 Tu turno ha sido *confirmado con exito*
 
@@ -147,10 +91,9 @@ Tu turno ha sido *confirmado con exito*
 Te esperamos!
 
 _Ventus Barberia_`;
-                    
-                    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-                    window.open(whatsappUrl, '_blank');
-                }
+
+                const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+                window.open(whatsappUrl, "_blank");
             }
         } catch (error) {
             console.error("Error toggling confirmed:", error);
@@ -250,7 +193,7 @@ _Ventus Barberia_`;
                     <div className="inline-flex p-1 bg-stone-100 rounded-lg border border-stone-200 gap-1 self-start sm:self-auto">
                         <button
                             type="button"
-                            onClick={() => setStatusFilter("all")}
+                            onClick={() => dispatch(setShiftsStatusFilter("all"))}
                             className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                                 statusFilter === "all"
                                     ? "bg-[#0b3a60] text-white shadow-xs"
@@ -261,7 +204,7 @@ _Ventus Barberia_`;
                         </button>
                         <button
                             type="button"
-                            onClick={() => setStatusFilter("confirmed")}
+                            onClick={() => dispatch(setShiftsStatusFilter("confirmed"))}
                             className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                                 statusFilter === "confirmed"
                                     ? "bg-emerald-700 text-white shadow-xs"
@@ -272,7 +215,7 @@ _Ventus Barberia_`;
                         </button>
                         <button
                             type="button"
-                            onClick={() => setStatusFilter("pending")}
+                            onClick={() => dispatch(setShiftsStatusFilter("pending"))}
                             className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                                 statusFilter === "pending"
                                     ? "bg-amber-700 text-white shadow-xs"
@@ -289,7 +232,7 @@ _Ventus Barberia_`;
                     <span className="text-xs font-bold text-stone-400 uppercase tracking-wider mr-1">Fecha:</span>
                     <button
                         type="button"
-                        onClick={() => setDateFilter(todayStr)}
+                        onClick={() => dispatch(setShiftsDateFilter(todayStr))}
                         className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
                             dateFilter === todayStr
                                 ? "bg-[#0b3a60] text-white border-[#0b3a60]"
@@ -301,15 +244,15 @@ _Ventus Barberia_`;
                     <input
                         type="date"
                         value={dateFilter}
-                        onChange={(e) => setDateFilter(e.target.value)}
+                        onChange={(e) => dispatch(setShiftsDateFilter(e.target.value))}
                         className="px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#0b3a60]"
                     />
                     {hasActiveFilters && (
                         <button
                             type="button"
                             onClick={() => {
-                                setStatusFilter("all");
-                                setDateFilter("");
+                                dispatch(setShiftsStatusFilter("all"));
+                                dispatch(setShiftsDateFilter(""));
                                 setSearchTerm("");
                             }}
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-stone-500 hover:text-stone-800 hover:bg-stone-100 transition-colors cursor-pointer"

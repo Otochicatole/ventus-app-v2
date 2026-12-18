@@ -37,23 +37,21 @@ export async function GET(request: Request) {
         }
 
         const [
-            incomeAggregate,
+            paidServices,
             expenseAggregate,
-            paymentsCount,
-            expensesCount,
             fixedExpenses,
-            paidServicesWithProducts,
             catalogProducts,
         ] = await Promise.all([
-            prisma.clientPaidService.aggregate({
+            prisma.clientPaidService.findMany({
                 where: {
                     paidAt: {
                         gte: range.start,
                         lt: range.end,
                     },
                 },
-                _sum: {
+                select: {
                     payment: true,
+                    productsBought: true,
                 },
             }),
             prisma.expense.aggregate({
@@ -66,22 +64,7 @@ export async function GET(request: Request) {
                 _sum: {
                     amount: true,
                 },
-            }),
-            prisma.clientPaidService.count({
-                where: {
-                    paidAt: {
-                        gte: range.start,
-                        lt: range.end,
-                    },
-                },
-            }),
-            prisma.expense.count({
-                where: {
-                    spentAt: {
-                        gte: range.start,
-                        lt: range.end,
-                    },
-                },
+                _count: true,
             }),
             prisma.fixedExpense.findMany({
                 where: {
@@ -90,17 +73,6 @@ export async function GET(request: Request) {
                     },
                 },
                 orderBy: [{ name: "asc" }, { startsAt: "asc" }],
-            }),
-            prisma.clientPaidService.findMany({
-                where: {
-                    paidAt: {
-                        gte: range.start,
-                        lt: range.end,
-                    },
-                },
-                select: {
-                    productsBought: true,
-                },
             }),
             prisma.product.findMany({
                 select: {
@@ -116,9 +88,11 @@ export async function GET(request: Request) {
             productPriceByName.set(product.name.trim().toLowerCase(), product.price);
         }
 
+        let income = 0;
         let productsSoldCount = 0;
         let productsSoldTotal = 0;
-        for (const record of paidServicesWithProducts) {
+        for (const record of paidServices) {
+            income += record.payment;
             for (const productName of record.productsBought) {
                 productsSoldCount += 1;
                 productsSoldTotal +=
@@ -145,7 +119,6 @@ export async function GET(request: Request) {
             };
         });
 
-        const income = incomeAggregate._sum.payment ?? 0;
         const normalExpenses = expenseAggregate._sum.amount ?? 0;
         const fixedExpensesTotal = fixedOccurrences.reduce(
             (sum, occurrence) => sum + occurrence.amount,
@@ -160,9 +133,9 @@ export async function GET(request: Request) {
                 end: range.end.toISOString(),
             },
             income,
-            paymentsCount,
+            paymentsCount: paidServices.length,
             normalExpenses,
-            normalExpensesCount: expensesCount,
+            normalExpensesCount: expenseAggregate._count,
             fixedExpensesTotal,
             fixedExpenseTemplatesCount: fixedExpenses.length,
             fixedExpenseOccurrencesCount: fixedOccurrences.length,

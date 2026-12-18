@@ -1,23 +1,19 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useState, FormEvent } from "react";
 import { Search, Calendar as CalendarIcon, Trash2, Plus, Ban, AlertCircle } from "lucide-react";
 import Select from "@/components/ui/select";
 import Button from "@/components/ui/button";
 import Dialog, { DialogContent, DialogActions } from "@/components/ui/dialog";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
-
-type Location = {
-    id: string;
-    name: string;
-    address: string;
-};
-
-type UnavailableDate = {
-    id: string;
-    date: string;
-    locationId: string;
-};
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { setSelectedLocationId } from "@/store/slices/cms-ui-slice";
+import { useGetLocationsQuery } from "@/store/api/catalog-api";
+import {
+    useCreateUnavailableDateMutation,
+    useDeleteUnavailableDateMutation,
+    useGetUnavailableDatesQuery,
+} from "@/store/api/shifts-api";
 
 function getTodayStr() {
     const d = new Date();
@@ -25,64 +21,23 @@ function getTodayStr() {
 }
 
 export default function BlockedDatesPage() {
-    const [locations, setLocations] = useState<Location[]>([]);
-    const [blockedDates, setBlockedDates] = useState<UnavailableDate[]>([]);
-    const [selectedLocationId, setSelectedLocationId] = useState("");
-    const [loading, setLoading] = useState(false);
+    const dispatch = useAppDispatch();
+    const selectedLocationId = useAppSelector((state) => state.cmsUi.selectedLocationId);
+
+    const { data: locations = [] } = useGetLocationsQuery();
+    const { data: blockedDates = [], isFetching: loadingDates } = useGetUnavailableDatesQuery(
+        selectedLocationId,
+        { skip: !selectedLocationId }
+    );
+    const [createUnavailableDate, { isLoading: adding }] = useCreateUnavailableDateMutation();
+    const [deleteUnavailableDate, { isLoading: deleting }] = useDeleteUnavailableDateMutation();
+    const loading = loadingDates || adding;
+
     const [showModal, setShowModal] = useState(false);
     const [newDate, setNewDate] = useState("");
     const [deleteId, setDeleteId] = useState<string | null>(null);
-    const [deleting, setDeleting] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
     const [dateError, setDateError] = useState("");
-
-    useEffect(() => {
-        fetchLocations();
-    }, []);
-
-    useEffect(() => {
-        if (selectedLocationId) {
-            fetchBlockedDates();
-        }
-    }, [selectedLocationId]);
-
-    useEffect(() => {
-        const handleFocus = () => {
-            if (selectedLocationId) {
-                fetchBlockedDates();
-            }
-        };
-
-        window.addEventListener("focus", handleFocus);
-        return () => window.removeEventListener("focus", handleFocus);
-    }, [selectedLocationId]);
-
-    const fetchLocations = async () => {
-        try {
-            const res = await fetch("/api/locations", {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setLocations(data);
-        } catch (error) {
-            console.error("Error fetching locations:", error);
-        }
-    };
-
-    const fetchBlockedDates = async () => {
-        setLoading(true);
-        try {
-            const res = await fetch(`/api/unavailable-dates?locationId=${selectedLocationId}`, {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setBlockedDates(data);
-        } catch (error) {
-            console.error("Error fetching blocked dates:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const handleDateChange = (val: string) => {
         setNewDate(val);
@@ -102,47 +57,28 @@ export default function BlockedDatesPage() {
         e.preventDefault();
         if (!newDate || dateError) return;
 
-        setLoading(true);
         try {
-            const res = await fetch("/api/unavailable-dates", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    date: newDate,
-                    locationId: selectedLocationId,
-                }),
-            });
+            await createUnavailableDate({
+                date: newDate,
+                locationId: selectedLocationId,
+            }).unwrap();
 
-            if (res.ok) {
-                setNewDate("");
-                setDateError("");
-                setShowModal(false);
-                fetchBlockedDates();
-            }
+            setNewDate("");
+            setDateError("");
+            setShowModal(false);
         } catch (error) {
             console.error("Error adding blocked date:", error);
-        } finally {
-            setLoading(false);
         }
     };
 
     const handleDelete = async () => {
         if (!deleteId) return;
 
-        setDeleting(true);
         try {
-            const res = await fetch(`/api/unavailable-dates/${deleteId}`, {
-                method: "DELETE",
-            });
-
-            if (res.ok) {
-                setBlockedDates(blockedDates.filter((date) => date.id !== deleteId));
-                setDeleteId(null);
-            }
+            await deleteUnavailableDate(deleteId).unwrap();
+            setDeleteId(null);
         } catch (error) {
             console.error("Error deleting blocked date:", error);
-        } finally {
-            setDeleting(false);
         }
     };
 
@@ -176,7 +112,7 @@ export default function BlockedDatesPage() {
                 <Select
                     label="Seleccionar Sede / Ubicación"
                     value={selectedLocationId}
-                    onChange={(e) => setSelectedLocationId(e.target.value)}
+                    onChange={(e) => dispatch(setSelectedLocationId(e.target.value))}
                     options={[
                         { value: "", label: "Seleccionar una sede para ver fechas bloqueadas..." },
                         ...locations.map((loc) => ({

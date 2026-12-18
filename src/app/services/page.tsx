@@ -1,70 +1,19 @@
-"use client";
-
-import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Clock, ArrowRight, Scissors } from "lucide-react";
+import { prisma } from "@/lib/prisma";
 
-type Service = {
-    id: string;
-    name: string;
-    description: string | null;
-    price: number;
-    duration: number;
-    active: boolean;
-};
+export const revalidate = 60;
 
-type LocationSummary = {
-    id: string;
-    _count?: {
-        timeSlots?: number;
-    };
-};
+export default async function ServicesPage() {
+    const [services, timeSlotsCount] = await Promise.all([
+        prisma.service.findMany({
+            where: { active: true },
+            orderBy: { name: "asc" },
+        }),
+        prisma.timeSlot.count(),
+    ]);
 
-export default function ServicesPage() {
-    const [services, setServices] = useState<Service[]>([]);
-    const [hasBookingTimeSlots, setHasBookingTimeSlots] = useState(false);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        const fetchServicesAndAvailability = async () => {
-            try {
-                const [servicesRes, locationsRes] = await Promise.all([
-                    fetch("/api/services", { cache: "no-store" }),
-                    fetch("/api/locations", { cache: "no-store" }),
-                ]);
-
-                if (servicesRes.ok) {
-                    const data = await servicesRes.json();
-                    setServices(data.filter((service: Service) => service.active));
-                }
-
-                if (locationsRes.ok) {
-                    const locationsData: LocationSummary[] = await locationsRes.json();
-                    const hasAnySlots =
-                        Array.isArray(locationsData) &&
-                        locationsData.some((loc) => (loc._count?.timeSlots ?? 0) > 0);
-                    setHasBookingTimeSlots(hasAnySlots);
-                }
-            } catch (error) {
-                console.error("Error fetching services:", error);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchServicesAndAvailability();
-    }, []);
-
-    if (loading) {
-        return (
-            <div className="min-h-dvh bg-stone-50 py-16 px-6 sm:px-12">
-                <div className="max-w-6xl mx-auto flex items-center gap-3 py-12">
-                    <div className="animate-spin rounded-full h-6 w-6 border-2 border-[#0b3a60] border-t-transparent" />
-                    <p className="text-stone-700 text-sm font-medium">Cargando servicios...</p>
-                </div>
-            </div>
-        );
-    }
+    const hasBookingTimeSlots = timeSlotsCount > 0;
 
     return (
         <div className="min-h-dvh bg-stone-50 py-16 px-6 sm:px-12">

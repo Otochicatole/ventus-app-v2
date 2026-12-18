@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/auth-guard";
 
 export async function GET(
@@ -19,6 +20,8 @@ export async function GET(
             );
         }
 
+        revalidatePath("/services");
+        revalidatePath("/");
         return NextResponse.json(service);
     } catch (error) {
         return NextResponse.json(
@@ -50,6 +53,8 @@ export async function PUT(
             },
         });
 
+        revalidatePath("/services");
+        revalidatePath("/");
         return NextResponse.json(service);
     } catch (error) {
         if (error instanceof Error && error.message.includes("autenticado")) {
@@ -78,6 +83,8 @@ export async function DELETE(
             where: { id },
         });
 
+        revalidatePath("/services");
+        revalidatePath("/");
         return NextResponse.json({ success: true });
     } catch (error) {
         if (error instanceof Error && error.message.includes("autenticado")) {

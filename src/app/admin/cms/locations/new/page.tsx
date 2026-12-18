@@ -6,10 +6,12 @@ import Input from "@/components/ui/input";
 import Button from "@/components/ui/button";
 import Alert from "@/components/ui/alert";
 import { parseAndValidateCoordinates } from "@/lib/coordinates";
+import { useCreateLocationMutation } from "@/store/api/catalog-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 export default function NewLocationPage() {
     const router = useRouter();
-    const [loading, setLoading] = useState(false);
+    const [createLocation, { isLoading: loading }] = useCreateLocationMutation();
     const [error, setError] = useState("");
     const [formData, setFormData] = useState({
         name: "",
@@ -31,31 +33,18 @@ export default function NewLocationPage() {
             return;
         }
 
-        setLoading(true);
-
         try {
-            const res = await fetch("/api/locations", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    name: formData.name,
-                    address: formData.address,
-                    latitude,
-                    longitude,
-                }),
-            });
-
-            if (!res.ok) {
-                const payload = await res.json().catch(() => null);
-                throw new Error(payload?.error || "Error al crear ubicación");
-            }
+            await createLocation({
+                name: formData.name,
+                address: formData.address,
+                latitude,
+                longitude,
+            }).unwrap();
 
             router.refresh();
             router.push("/admin/cms/locations");
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Error al crear ubicación");
-        } finally {
-            setLoading(false);
+            setError(getApiErrorMessage(err, "Error al crear ubicación"));
         }
     };
 

@@ -1,23 +1,20 @@
 "use client";
 
-import { useState, FormEvent, useEffect } from "react";
+import { useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, Clock, MapPin, User, Mail, Phone } from "lucide-react";
 import Input from "@/components/ui/input";
 import Select from "@/components/ui/select";
 import Button from "@/components/ui/button";
 import Alert from "@/components/ui/alert";
-
-type Location = {
-  id: string;
-  name: string;
-  address: string;
-};
-
-type TimeSlot = {
-  id: string;
-  time: string;
-};
+import { useGetLocationsQuery } from "@/store/api/catalog-api";
+import {
+  useConfirmShiftMutation,
+  useCreateShiftMutation,
+  useGetAvailableSlotsQuery,
+  useUpdateShiftNotesMutation,
+} from "@/store/api/shifts-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 function getTodayStr() {
   const d = new Date();
@@ -28,64 +25,32 @@ export default function NewShiftPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [locations, setLocations] = useState<Location[]>([]);
-  const [availableSlots, setAvailableSlots] = useState<TimeSlot[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [selectedLocationOverride, setSelectedLocationOverride] = useState("");
 
   const [formData, setFormData] = useState({
     name: "",
     lastName: "",
     email: "",
     phone: "",
-    locationId: "",
     date: getTodayStr(),
     time: "",
     confirmed: true,
     notes: "",
   });
 
-  useEffect(() => {
-    fetchLocations();
-  }, []);
+  const { data: locations = [] } = useGetLocationsQuery();
+  const effectiveLocationId = selectedLocationOverride || locations[0]?.id || "";
+  const {
+    data: availableSlots = [],
+    isFetching: loadingSlots,
+  } = useGetAvailableSlotsQuery(
+    { locationId: effectiveLocationId, date: formData.date },
+    { skip: !effectiveLocationId || !formData.date }
+  );
 
-  useEffect(() => {
-    if (formData.locationId && formData.date) {
-      fetchAvailableSlots();
-    }
-  }, [formData.locationId, formData.date]);
-
-  const fetchLocations = async () => {
-    try {
-      const res = await fetch("/api/locations", {
-        cache: "no-store",
-      });
-      const data = await res.json();
-      setLocations(data);
-      if (data.length > 0 && !formData.locationId) {
-        setFormData((prev) => ({ ...prev, locationId: data[0].id }));
-      }
-    } catch (error) {
-      console.error("Error fetching locations:", error);
-    }
-  };
-
-  const fetchAvailableSlots = async () => {
-    setLoadingSlots(true);
-    try {
-      const res = await fetch(
-        `/api/shifts/available-slots?locationId=${formData.locationId}&date=${formData.date}`,
-        {
-          cache: "no-store",
-        },
-      );
-      const data = await res.json();
-      setAvailableSlots(data);
-    } catch (error) {
-      console.error("Error fetching slots:", error);
-    } finally {
-      setLoadingSlots(false);
-    }
-  };
+  const [createShift] = useCreateShiftMutation();
+  const [confirmShift] = useConfirmShiftMutation();
+  const [updateShiftNotes] = useUpdateShiftNotesMutation();
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -98,47 +63,28 @@ export default function NewShiftPage() {
     setError("");
 
     try {
-      const res = await fetch("/api/shifts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: formData.name,
-          lastName: formData.lastName,
-          email: formData.email,
-          phone: formData.phone,
-          locationId: formData.locationId,
-          date: formData.date,
-          time: formData.time,
-        }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Error al crear turno");
-      }
-
-      const shift = await res.json();
+      const shift = await createShift({
+        name: formData.name,
+        lastName: formData.lastName,
+        email: formData.email,
+        phone: formData.phone,
+        locationId: effectiveLocationId,
+        date: formData.date,
+        time: formData.time,
+      }).unwrap();
 
       if (formData.confirmed) {
-        await fetch(`/api/admin/shifts/${shift.id}/confirm`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ confirmed: true }),
-        });
+        await confirmShift({ id: shift.id, confirmed: true }).unwrap();
       }
 
       if (formData.notes) {
-        await fetch(`/api/admin/shifts/${shift.id}/notes`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ notes: formData.notes }),
-        });
+        await updateShiftNotes({ id: shift.id, notes: formData.notes }).unwrap();
       }
 
       router.refresh();
       router.push("/admin/cms/shifts");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al crear turno");
+      setError(getApiErrorMessage(err, "Error al crear turno"));
     } finally {
       setLoading(false);
     }
@@ -177,14 +123,14 @@ export default function NewShiftPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Select
                 label="Sede / Ubicación"
-                value={formData.locationId}
-                onChange={(e) =>
+                value={effectiveLocationId}
+                onChange={(e) => {
+                  setSelectedLocationOverride(e.target.value);
                   setFormData({
                     ...formData,
-                    locationId: e.target.value,
                     time: "",
-                  })
-                }
+                  });
+                }}
                 options={[
                   { value: "", label: "Seleccionar ubicación" },
                   ...locations.map((loc) => ({
@@ -218,7 +164,7 @@ export default function NewShiftPage() {
             </div>
 
             {/* Selector de Horarios Disponibles */}
-            {formData.date && formData.locationId && (
+            {formData.date && effectiveLocationId && (
               <div className="pt-2">
                 <label className="text-xs font-semibold text-stone-700 uppercase tracking-wider flex items-center gap-1.5 mb-2.5">
                   <Clock className="w-3.5 h-3.5 text-[#0b3a60]" />

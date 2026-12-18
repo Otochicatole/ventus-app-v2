@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Newsreader } from "next/font/google";
 import "./globals.css";
-import ThemeProvider from "@/components/theme-provider";
+import StoreProvider from "@/store/provider";
 import LayoutWrapper from "@/components/layout-wrapper";
 
 const newsreader = Newsreader({
@@ -29,9 +29,9 @@ export default function RootLayout({
   return (
     <html lang="es" className={newsreader.variable} suppressHydrationWarning>
       <body suppressHydrationWarning>
-        <ThemeProvider>
+        <StoreProvider>
           <LayoutWrapper>{children}</LayoutWrapper>
-        </ThemeProvider>
+        </StoreProvider>
       </body>
     </html>
   );

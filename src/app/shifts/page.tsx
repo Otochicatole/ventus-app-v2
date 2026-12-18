@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
@@ -14,26 +14,17 @@ import Button from "@/components/ui/button";
 import Alert from "@/components/ui/alert";
 import Chip from "@/components/ui/chip";
 import { Card, CardContent } from "@/components/ui/card";
-
-type Location = {
-    id: string;
-    name: string;
-    address: string;
-};
-
-type TimeSlot = {
-    id: string;
-    time: string;
-    pendingCount?: number;
-    isHighDemand?: boolean;
-};
+import { useGetLocationsQuery } from "@/store/api/catalog-api";
+import {
+    useCreateShiftMutation,
+    useGetAvailableSlotsQuery,
+    useGetUnavailableDatesQuery,
+} from "@/store/api/shifts-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 export default function ShiftsPage() {
-    const [locations, setLocations] = useState<Location[]>([]);
     const [selectedLocationId, setSelectedLocationId] = useState("");
     const [selectedDate, setSelectedDate] = useState<Dayjs | null>(null);
-    const [availableSlots, setAvailableSlots] = useState<TimeSlot[]>([]);
-    const [unavailableDates, setUnavailableDates] = useState<string[]>([]);
 
     const [formData, setFormData] = useState({
         name: "",
@@ -43,114 +34,51 @@ export default function ShiftsPage() {
         time: "",
     });
 
-    const [loading, setLoading] = useState(false);
-    const [loadingSlots, setLoadingSlots] = useState(false);
     const [message, setMessage] = useState<{
         type: "success" | "error";
         text: string;
     } | null>(null);
 
-    useEffect(() => {
-        fetchLocations();
-    }, []);
+    const { data: locations = [] } = useGetLocationsQuery();
+    const { data: rawUnavailableDates = [] } = useGetUnavailableDatesQuery(selectedLocationId, {
+        skip: !selectedLocationId,
+    });
+    const formattedDateStr = selectedDate ? selectedDate.format("YYYY-MM-DD") : "";
+    const {
+        data: availableSlots = [],
+        isFetching: loadingSlots,
+    } = useGetAvailableSlotsQuery(
+        { locationId: selectedLocationId, date: formattedDateStr },
+        { skip: !selectedLocationId || !formattedDateStr }
+    );
+    const [createShift, { isLoading: loading }] = useCreateShiftMutation();
 
-    useEffect(() => {
-        if (selectedLocationId) {
-            fetchUnavailableDates();
-        }
-    }, [selectedLocationId]);
-
-    useEffect(() => {
-        if (selectedLocationId && selectedDate) {
-            fetchAvailableSlots();
-        }
-    }, [selectedLocationId, selectedDate]);
-
-    const fetchLocations = async () => {
-        try {
-            const res = await fetch("/api/locations", {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setLocations(data);
-        } catch (error) {
-            console.error("Error fetching locations:", error);
-        }
-    };
-
-    const fetchUnavailableDates = async () => {
-        try {
-            const res = await fetch(
-                `/api/unavailable-dates?locationId=${selectedLocationId}`,
-                {
-                    cache: "no-store",
-                }
-            );
-            const data = await res.json();
-            const dates = data.map((item: { date: string }) =>
-                item.date.split("T")[0]
-            );
-            setUnavailableDates(dates);
-        } catch (error) {
-            console.error("Error fetching unavailable dates:", error);
-        }
-    };
-
-    const fetchAvailableSlots = async () => {
-        if (!selectedDate) return;
-        setLoadingSlots(true);
-        try {
-            const dateStr = selectedDate.format("YYYY-MM-DD");
-            const res = await fetch(
-                `/api/shifts/available-slots?locationId=${selectedLocationId}&date=${dateStr}`,
-                {
-                    cache: "no-store",
-                }
-            );
-            const data = await res.json();
-            setAvailableSlots(data);
-        } catch (error) {
-            console.error("Error fetching available slots:", error);
-        } finally {
-            setLoadingSlots(false);
-        }
-    };
+    const unavailableDates = useMemo(
+        () => rawUnavailableDates.map((item) => item.date.split("T")[0]),
+        [rawUnavailableDates]
+    );
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!selectedDate) return;
-        setLoading(true);
         setMessage(null);
 
         try {
-            const res = await fetch("/api/shifts", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    ...formData,
-                    date: selectedDate.format("YYYY-MM-DD"),
-                    locationId: selectedLocationId,
-                }),
-            });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                throw new Error(data.error || "Error al crear turno");
-            }
+            await createShift({
+                ...formData,
+                date: selectedDate.format("YYYY-MM-DD"),
+                locationId: selectedLocationId,
+            }).unwrap();
 
             setMessage({ type: "success", text: "Turno creado exitosamente" });
             setFormData({ name: "", lastName: "", email: "", phone: "", time: "" });
             setSelectedDate(null);
             setSelectedLocationId("");
-            setAvailableSlots([]);
         } catch (error) {
             setMessage({
                 type: "error",
-                text: error instanceof Error ? error.message : "Error al crear turno",
+                text: getApiErrorMessage(error, "Error al crear turno"),
             });
-        } finally {
-            setLoading(false);
         }
     };
 
@@ -196,7 +124,6 @@ export default function ShiftsPage() {
                                 onChange={(e) => {
                                     setSelectedLocationId(e.target.value);
                                     setSelectedDate(null);
-                                    setAvailableSlots([]);
                                     setFormData({ ...formData, time: "" });
                                 }}
                                 options={[

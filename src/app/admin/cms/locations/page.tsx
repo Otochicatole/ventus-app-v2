@@ -1,72 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { Search, MapPin, Edit2, Trash2, Plus } from "lucide-react";
 import Button from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
-
-type Location = {
-    id: string;
-    name: string;
-    address: string;
-    _count?: {
-        shifts: number;
-    };
-};
+import {
+    useDeleteLocationMutation,
+    useGetLocationsQuery,
+} from "@/store/api/catalog-api";
 
 export default function LocationsPage() {
-    const [locations, setLocations] = useState<Location[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { data: locations = [], isLoading: loading } = useGetLocationsQuery();
+    const [deleteLocation, { isLoading: deleting }] = useDeleteLocationMutation();
+
     const [deleteId, setDeleteId] = useState<string | null>(null);
-    const [deleting, setDeleting] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
-
-    useEffect(() => {
-        fetchLocations();
-    }, []);
-
-    useEffect(() => {
-        const handleFocus = () => {
-            fetchLocations();
-        };
-
-        window.addEventListener("focus", handleFocus);
-        return () => window.removeEventListener("focus", handleFocus);
-    }, []);
-
-    const fetchLocations = async () => {
-        try {
-            const res = await fetch("/api/locations", {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setLocations(data);
-        } catch (error) {
-            console.error("Error fetching locations:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const handleDelete = async () => {
         if (!deleteId) return;
 
-        setDeleting(true);
         try {
-            const res = await fetch(`/api/locations/${deleteId}`, {
-                method: "DELETE",
-            });
-
-            if (res.ok) {
-                setLocations(locations.filter((loc) => loc.id !== deleteId));
-                setDeleteId(null);
-            }
+            await deleteLocation(deleteId).unwrap();
+            setDeleteId(null);
         } catch (error) {
             console.error("Error deleting location:", error);
-        } finally {
-            setDeleting(false);
         }
     };
 

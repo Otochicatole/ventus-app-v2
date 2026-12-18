@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { Plus, Edit2, Trash2, Search, ShoppingBag, Layers, CheckCircle2, XCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import Button from "@/components/ui/button";
@@ -8,24 +8,24 @@ import Input from "@/components/ui/input";
 import Dialog, { DialogContent } from "@/components/ui/dialog";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
 import Alert from "@/components/ui/alert";
-
-type Product = {
-    id: string;
-    name: string;
-    description: string | null;
-    price: number;
-    stock: number | null;
-    active: boolean;
-    createdAt: string;
-    updatedAt: string;
-};
+import {
+    useCreateProductMutation,
+    useDeleteProductMutation,
+    useGetProductsQuery,
+    useUpdateProductMutation,
+    type ProductItem,
+} from "@/store/api/catalog-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 export default function ProductsPage() {
-    const [products, setProducts] = useState<Product[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { data: products = [], isLoading: loading } = useGetProductsQuery();
+    const [createProduct] = useCreateProductMutation();
+    const [updateProduct] = useUpdateProductMutation();
+    const [deleteProduct] = useDeleteProductMutation();
+
     const [searchTerm, setSearchTerm] = useState("");
     const [isDialogOpen, setIsDialogOpen] = useState(false);
-    const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+    const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null);
     const [deleteId, setDeleteId] = useState<string | null>(null);
     const [formData, setFormData] = useState({
         name: "",
@@ -40,25 +40,7 @@ export default function ProductsPage() {
     } | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
-    useEffect(() => {
-        fetchProducts();
-    }, []);
-
-    const fetchProducts = async () => {
-        try {
-            const res = await fetch("/api/products", {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setProducts(data);
-        } catch (error) {
-            console.error("Error fetching products:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleOpenDialog = (product?: Product) => {
+    const handleOpenDialog = (product?: ProductItem) => {
         if (product) {
             setEditingProduct(product);
             setFormData({
@@ -99,20 +81,10 @@ export default function ProductsPage() {
         setMessage(null);
 
         try {
-            const url = editingProduct
-                ? `/api/products/${editingProduct.id}`
-                : "/api/products";
-            const method = editingProduct ? "PUT" : "POST";
-
-            const res = await fetch(url, {
-                method,
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(formData),
-            });
-
-            if (!res.ok) {
-                const data = await res.json();
-                throw new Error(data.error || "Error al guardar producto");
+            if (editingProduct) {
+                await updateProduct({ id: editingProduct.id, body: formData }).unwrap();
+            } else {
+                await createProduct(formData).unwrap();
             }
 
             setMessage({
@@ -123,11 +95,10 @@ export default function ProductsPage() {
             });
 
             handleCloseDialog();
-            fetchProducts();
         } catch (error) {
             setMessage({
                 type: "error",
-                text: error instanceof Error ? error.message : "Error al guardar producto",
+                text: getApiErrorMessage(error, "Error al guardar producto"),
             });
         } finally {
             setSubmitting(false);
@@ -138,21 +109,12 @@ export default function ProductsPage() {
         if (!deleteId) return;
 
         try {
-            const res = await fetch(`/api/products/${deleteId}`, {
-                method: "DELETE",
-            });
-
-            if (!res.ok) {
-                throw new Error("Error al eliminar producto");
-            }
-
+            await deleteProduct(deleteId).unwrap();
             setMessage({
                 type: "success",
                 text: "Producto eliminado exitosamente",
             });
-
-            fetchProducts();
-        } catch (error) {
+        } catch {
             setMessage({
                 type: "error",
                 text: "Error al eliminar producto",

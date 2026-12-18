@@ -1,55 +1,50 @@
 "use client";
 
-import { useState, FormEvent, useEffect } from "react";
+import { useState, FormEvent } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Input from "@/components/ui/input";
 import Button from "@/components/ui/button";
 import Alert from "@/components/ui/alert";
 import { parseAndValidateCoordinates } from "@/lib/coordinates";
-
-type Location = {
-    id: string;
-    name: string;
-    address: string;
-    latitude: number | null;
-    longitude: number | null;
-};
+import {
+    useGetLocationByIdQuery,
+    useUpdateLocationMutation,
+} from "@/store/api/catalog-api";
+import { getApiErrorMessage } from "@/store/api/error-utils";
 
 export default function EditLocationPage() {
     const router = useRouter();
     const params = useParams();
-    const [loading, setLoading] = useState(false);
-    const [fetching, setFetching] = useState(true);
+    const locationId = typeof params.id === "string" ? params.id : "";
+
+    const { data: location, isLoading: fetching, isError: fetchFailed } = useGetLocationByIdQuery(
+        locationId,
+        { skip: !locationId }
+    );
+    const [updateLocation, { isLoading: loading }] = useUpdateLocationMutation();
+
     const [error, setError] = useState("");
-    const [formData, setFormData] = useState({
-        name: "",
-        address: "",
-        latitude: "",
-        longitude: "",
-    });
+    const [draft, setDraft] = useState<{
+        name?: string;
+        address?: string;
+        latitude?: string;
+        longitude?: string;
+    }>({});
 
-    useEffect(() => {
-        fetchLocation();
-    }, []);
+    const formData = {
+        name: draft.name ?? location?.name ?? "",
+        address: draft.address ?? location?.address ?? "",
+        latitude: draft.latitude ?? location?.latitude?.toString() ?? "",
+        longitude: draft.longitude ?? location?.longitude?.toString() ?? "",
+    };
 
-    const fetchLocation = async () => {
-        try {
-            const res = await fetch(`/api/locations/${params.id}`, {
-                cache: "no-store",
-            });
-            const data: Location = await res.json();
-
-            setFormData({
-                name: data.name,
-                address: data.address,
-                latitude: data.latitude?.toString() || "",
-                longitude: data.longitude?.toString() || "",
-            });
-        } catch (err) {
-            setError("Error al cargar ubicación");
-        } finally {
-            setFetching(false);
-        }
+    const setFormData = (next: {
+        name: string;
+        address: string;
+        latitude: string;
+        longitude: string;
+    }) => {
+        setDraft(next);
     };
 
     const handleSubmit = async (e: FormEvent) => {
@@ -65,33 +60,25 @@ export default function EditLocationPage() {
             return;
         }
 
-        setLoading(true);
-
         try {
-            const res = await fetch(`/api/locations/${params.id}`, {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
+            await updateLocation({
+                id: locationId,
+                body: {
                     name: formData.name,
                     address: formData.address,
                     latitude,
                     longitude,
-                }),
-            });
-
-            if (!res.ok) {
-                const payload = await res.json().catch(() => null);
-                throw new Error(payload?.error || "Error al actualizar ubicación");
-            }
+                },
+            }).unwrap();
 
             router.refresh();
             router.push("/admin/cms/locations");
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Error al actualizar ubicación");
-        } finally {
-            setLoading(false);
+            setError(getApiErrorMessage(err, "Error al actualizar ubicación"));
         }
     };
+
+    const displayError = error || (fetchFailed ? "Error al cargar ubicación" : "");
 
     if (fetching) {
         return (
@@ -122,9 +109,9 @@ export default function EditLocationPage() {
 
             <div className="bg-white border border-stone-200 rounded-xl p-6 shadow-xs">
                 <form onSubmit={handleSubmit} className="space-y-4">
-                    {error && (
+                    {displayError && (
                         <Alert severity="error">
-                            {error}
+                            {displayError}
                         </Alert>
                     )}
 

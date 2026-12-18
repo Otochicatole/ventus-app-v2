@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useState, FormEvent } from "react";
 import { Plus, Clock, X } from "lucide-react";
 import Select from "@/components/ui/select";
 import Button from "@/components/ui/button";
@@ -8,120 +8,55 @@ import Input from "@/components/ui/input";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import Dialog, { DialogContent, DialogActions } from "@/components/ui/dialog";
 import ConfirmDialog from "@/components/ui/confirm-dialog";
-
-type Location = {
-    id: string;
-    name: string;
-    address: string;
-};
-
-type TimeSlot = {
-    id: string;
-    time: string;
-    locationId: string;
-};
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { setSelectedLocationId } from "@/store/slices/cms-ui-slice";
+import { useGetLocationsQuery } from "@/store/api/catalog-api";
+import {
+    useCreateTimeSlotMutation,
+    useDeleteTimeSlotMutation,
+    useGetTimeSlotsQuery,
+} from "@/store/api/shifts-api";
 
 export default function TimeSlotsPage() {
-    const [locations, setLocations] = useState<Location[]>([]);
-    const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([]);
-    const [selectedLocationId, setSelectedLocationId] = useState("");
-    const [loading, setLoading] = useState(false);
+    const dispatch = useAppDispatch();
+    const selectedLocationId = useAppSelector((state) => state.cmsUi.selectedLocationId);
+
+    const { data: locations = [] } = useGetLocationsQuery();
+    const { data: timeSlots = [], isFetching: loadingSlots } = useGetTimeSlotsQuery(
+        selectedLocationId,
+        { skip: !selectedLocationId }
+    );
+    const [createTimeSlot, { isLoading: adding }] = useCreateTimeSlotMutation();
+    const [deleteTimeSlot, { isLoading: deleting }] = useDeleteTimeSlotMutation();
+    const loading = loadingSlots || adding;
+
     const [showModal, setShowModal] = useState(false);
     const [newTime, setNewTime] = useState("");
     const [deleteId, setDeleteId] = useState<string | null>(null);
-    const [deleting, setDeleting] = useState(false);
-
-    useEffect(() => {
-        fetchLocations();
-    }, []);
-
-    useEffect(() => {
-        if (selectedLocationId) {
-            fetchTimeSlots();
-        }
-    }, [selectedLocationId]);
-
-    useEffect(() => {
-        const handleFocus = () => {
-            if (selectedLocationId) {
-                fetchTimeSlots();
-            }
-        };
-
-        window.addEventListener("focus", handleFocus);
-        return () => window.removeEventListener("focus", handleFocus);
-    }, [selectedLocationId]);
-
-    const fetchLocations = async () => {
-        try {
-            const res = await fetch("/api/locations", {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setLocations(data);
-        } catch (error) {
-            console.error("Error fetching locations:", error);
-        }
-    };
-
-    const fetchTimeSlots = async () => {
-        setLoading(true);
-        try {
-            const res = await fetch(`/api/time-slots?locationId=${selectedLocationId}`, {
-                cache: "no-store",
-            });
-            const data = await res.json();
-            setTimeSlots(data);
-        } catch (error) {
-            console.error("Error fetching time slots:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const handleAddTimeSlot = async (e: FormEvent) => {
         e.preventDefault();
-        setLoading(true);
 
         try {
-            const res = await fetch("/api/time-slots", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    time: newTime,
-                    locationId: selectedLocationId,
-                }),
-            });
-
-            if (res.ok) {
-                setNewTime("");
-                setShowModal(false);
-                fetchTimeSlots();
-            }
+            await createTimeSlot({
+                time: newTime,
+                locationId: selectedLocationId,
+            }).unwrap();
+            setNewTime("");
+            setShowModal(false);
         } catch (error) {
             console.error("Error adding time slot:", error);
-        } finally {
-            setLoading(false);
         }
     };
 
     const handleDelete = async () => {
         if (!deleteId) return;
 
-        setDeleting(true);
         try {
-            const res = await fetch(`/api/time-slots/${deleteId}`, {
-                method: "DELETE",
-            });
-
-            if (res.ok) {
-                setTimeSlots(timeSlots.filter((slot) => slot.id !== deleteId));
-                setDeleteId(null);
-            }
+            await deleteTimeSlot(deleteId).unwrap();
+            setDeleteId(null);
         } catch (error) {
             console.error("Error deleting time slot:", error);
-        } finally {
-            setDeleting(false);
         }
     };
 
@@ -142,7 +77,7 @@ export default function TimeSlotsPage() {
                 <Select
                     label="Seleccionar Sede / Ubicación"
                     value={selectedLocationId}
-                    onChange={(e) => setSelectedLocationId(e.target.value)}
+                    onChange={(e) => dispatch(setSelectedLocationId(e.target.value))}
                     options={[
                         { value: "", label: "Seleccionar una sede para ver sus horarios..." },
                         ...locations.map((loc) => ({

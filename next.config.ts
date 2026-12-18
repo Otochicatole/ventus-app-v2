@@ -4,10 +4,10 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   reactStrictMode: true,
   images: {
-    unoptimized: true,
+    formats: ["image/avif", "image/webp"],
   },
   experimental: {
-    optimizePackageImports: ["@mui/material", "@mui/x-date-pickers"],
+    optimizePackageImports: ["@mui/material", "@mui/x-date-pickers", "lucide-react", "recharts"],
   },
 };
 

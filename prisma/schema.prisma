@@ -47,6 +47,10 @@ model Shift {
   location   Location @relation(fields: [locationId], references: [id])
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@index([date, confirmed])
+  @@index([locationId, date])
+  @@index([confirmed, date])
 }
 
 model Location {
@@ -93,6 +97,8 @@ model Service {
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([active])
 }
 
 model ClientPaidService {
@@ -122,6 +128,7 @@ model Product {
   updatedAt   DateTime @updatedAt
 
   @@index([name])
+  @@index([active])
 }
 
 model FixedExpense {
